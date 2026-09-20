@@ -1,5 +1,4 @@
-import { Injectable, inject, signal, effect, PLATFORM_ID } from '@angular/core';
-import { isPlatformBrowser } from '@angular/common';
+import { Injectable, inject, signal, effect } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, catchError, finalize, of, tap, throwError } from 'rxjs';
 
@@ -111,14 +110,12 @@ export interface RepoSummary {
 })
 export class GithubService {
   private readonly http = inject(HttpClient);
-  private readonly platformId = inject(PLATFORM_ID);
 
-  // Read-only signals representing local state
+  // Active dashboard state signals
   readonly repos = signal<Repository[]>([]);
   readonly loading = signal<boolean>(false);
   readonly error = signal<string | null>(null);
 
-  // Active dashboard state signals
   readonly selectedRepo = signal<Repository | null>(null);
   readonly summary = signal<RepoSummary | null>(null);
   readonly loadingSummary = signal<boolean>(false);
