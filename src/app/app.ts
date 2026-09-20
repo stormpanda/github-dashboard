@@ -10,6 +10,7 @@ import { TrafficReferrers } from './traffic-referrers';
 import { ReleasesList } from './releases-list';
 import { StargazersList } from './stargazers-list';
 import { DownloadsChart } from './downloads-chart';
+import { ReleasePaceChart } from './release-pace-chart';
 
 @Component({
   selector: 'app-root',
@@ -20,6 +21,7 @@ import { DownloadsChart } from './downloads-chart';
     EngagementChart,
     StarChart,
     DownloadsChart,
+    ReleasePaceChart,
     PopularPaths,
     TrafficReferrers,
     ReleasesList,
