@@ -1,5 +1,6 @@
 import { Component, inject, computed, signal } from '@angular/core';
 import { GithubService } from './github';
+import { groupReleasesByMinor } from './release-utils';
 
 @Component({
   selector: 'app-downloads-chart',
@@ -9,9 +10,9 @@ import { GithubService } from './github';
       <div class="card-header">
         <div class="card-title-group">
           <h3>Release Downloads Growth</h3>
-          <p class="card-subtitle">Aggregated downloads across release versions</p>
+          <p class="card-subtitle">Peak version downloads per minor release</p>
         </div>
-        <span class="badge">Downloads per Version</span>
+        <span class="badge">Peak per Minor</span>
       </div>
       <div class="chart-container">
         @if (releaseDownloads().length > 0) {
@@ -63,7 +64,7 @@ import { GithubService } from './github';
             </div>
           </div>
           <div class="chart-legend">
-            <div class="legend-item"><span class="legend-dot downloads-dot"></span> Version Downloads</div>
+            <div class="legend-item"><span class="legend-dot downloads-dot"></span> Peak Version Downloads</div>
           </div>
         } @else {
           <div class="empty-state-placeholder">
@@ -82,19 +83,18 @@ export class DownloadsChart {
 
   protected readonly releaseDownloads = computed(() => {
     const rawReleases = this.githubService.summary()?.releases ?? [];
-    // Sort chronologically (oldest first) so growth trends left-to-right
-    const releases = [...rawReleases].reverse();
-    if (releases.length === 0) return [];
+    const groups = groupReleasesByMinor(rawReleases);
+    if (groups.length === 0) return [];
 
-    return releases.map(r => {
-      const totalDownloads = r.assets.reduce((sum, asset) => sum + asset.download_count, 0);
-      return {
-        tag: r.tag_name,
-        name: r.name || r.tag_name,
-        date: r.published_at,
-        count: totalDownloads
-      };
-    });
+    return groups.map(g => ({
+      tag: g.minorKey,
+      peakTag: g.peakReleaseTag,
+      name: `${g.minorKey} (${g.peakReleaseTag})`,
+      date: g.startDate.toISOString(),
+      count: g.maxReleaseDownloads,
+      totalAll: g.totalDownloadsAll,
+      patches: g.releases.map(r => r.tag_name)
+    }));
   });
 
   protected readonly chartPaths = computed(() => {

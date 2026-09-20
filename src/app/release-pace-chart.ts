@@ -1,87 +1,10 @@
 import { Component, inject, computed, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { GithubService } from './github';
+import { computeMinorReleasePace, MinorPaceItem } from './release-utils';
 
-export interface ReleasePaceItem {
-  tag: string;
-  name: string;
-  startDate: Date;
-  endDate: Date;
-  durationDays: number;
-  durationText: string;
-  dateRangeText: string;
-  totalDownloads: number;
-  dailyAvg: number;
-  dailyAvgFormatted: string;
-  isCurrent: boolean;
-}
-
-export function computeReleasePace(rawReleases: any[], now: Date = new Date()): ReleasePaceItem[] {
-  if (!rawReleases || rawReleases.length === 0) return [];
-
-  // Sort chronologically (oldest first)
-  const sorted = [...rawReleases].sort((a, b) => {
-    const tA = new Date(a.published_at || a.created_at).getTime();
-    const tB = new Date(b.published_at || b.created_at).getTime();
-    return tA - tB;
-  });
-
-  return sorted.map((r, idx) => {
-    const startDate = new Date(r.published_at || r.created_at);
-    const nextRelease = idx < sorted.length - 1 ? sorted[idx + 1] : null;
-    const endDate = nextRelease 
-      ? new Date(nextRelease.published_at || nextRelease.created_at) 
-      : now;
-    const isCurrent = !nextRelease;
-
-    const diffMs = Math.max(endDate.getTime() - startDate.getTime(), 0);
-    const rawDays = diffMs / (1000 * 60 * 60 * 24);
-    // Clamp to at least 1 day to avoid division by zero or extreme spikes on freshly tagged releases
-    const durationDays = Math.max(rawDays, 1);
-
-    const totalDownloads = (r.assets ?? []).reduce(
-      (sum: number, asset: any) => sum + (asset.download_count ?? 0), 
-      0
-    );
-
-    const dailyAvg = totalDownloads / durationDays;
-    const daysRounded = Math.round(durationDays * 10) / 10;
-    const durationText = isCurrent 
-      ? `${daysRounded}d active (current)`
-      : `${daysRounded}d until ${nextRelease?.tag_name || 'next'}`;
-
-    const startFmt = startDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-    const endFmt = isCurrent
-      ? 'Today'
-      : endDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-    const dateRangeText = `${startFmt} → ${endFmt}`;
-
-    let dailyAvgFormatted: string;
-    if (dailyAvg >= 100) {
-      dailyAvgFormatted = Math.round(dailyAvg).toLocaleString();
-    } else if (dailyAvg >= 1) {
-      dailyAvgFormatted = Number.isInteger(dailyAvg) ? dailyAvg.toString() : dailyAvg.toFixed(1);
-    } else if (dailyAvg > 0) {
-      dailyAvgFormatted = dailyAvg.toFixed(2);
-    } else {
-      dailyAvgFormatted = '0';
-    }
-
-    return {
-      tag: r.tag_name,
-      name: r.name || r.tag_name,
-      startDate,
-      endDate,
-      durationDays,
-      durationText,
-      dateRangeText,
-      totalDownloads,
-      dailyAvg,
-      dailyAvgFormatted,
-      isCurrent
-    };
-  });
-}
+export type { MinorPaceItem as ReleasePaceItem };
+export { computeMinorReleasePace as computeReleasePace };
 
 @Component({
   selector: 'app-release-pace-chart',
@@ -91,7 +14,7 @@ export function computeReleasePace(rawReleases: any[], now: Date = new Date()): 
       <div class="card-header">
         <div class="card-title-group">
           <h3>Release Download Pace</h3>
-          <p class="card-subtitle">Average downloads/day from release until next version dropped</p>
+          <p class="card-subtitle">Average downloads/day across minor release lifecycles</p>
         </div>
         <div class="header-badges">
           @if (peakPace(); as peak) {
@@ -180,15 +103,15 @@ export function computeReleasePace(rawReleases: any[], now: Date = new Date()): 
           <div class="pace-inspection-bar">
             @if (activeHoveredItem(); as active) {
               <div class="inspect-row active-inspect">
-                <span class="inspect-tag">🏷️ <strong>{{ active.tag }}</strong></span>
+                <span class="inspect-tag">🏷️ <strong>{{ active.tag }}</strong> ({{ active.patches.length }} patch{{ active.patches.length > 1 ? 'es' : '' }}: {{ active.patches.join(', ') }})</span>
                 <span class="inspect-rate">⚡ <strong>{{ active.dailyAvgFormatted }}</strong> downloads/day</span>
                 <span class="inspect-duration">⏱️ {{ active.durationText }}</span>
-                <span class="inspect-total">📦 {{ active.totalDownloads | number }} total</span>
+                <span class="inspect-total">📦 {{ active.totalDownloads | number }} total (peak: {{ active.peakTag }})</span>
               </div>
             } @else {
               <div class="chart-legend">
                 <div class="legend-item"><span class="legend-dot pace-dot"></span> Avg. Downloads / Day</div>
-                <div class="legend-item"><span class="legend-dot pace-bar-dot"></span> Release Window Velocity</div>
+                <div class="legend-item"><span class="legend-dot pace-bar-dot"></span> Minor Release Lifespan</div>
               </div>
             }
           </div>
@@ -207,9 +130,9 @@ export class ReleasePaceChart {
   protected readonly Math = Math;
   protected readonly hoveredIndex = signal<number | null>(null);
 
-  protected readonly releasePace = computed<ReleasePaceItem[]>(() => {
+  protected readonly releasePace = computed<MinorPaceItem[]>(() => {
     const rawReleases = this.githubService.summary()?.releases ?? [];
-    return computeReleasePace(rawReleases);
+    return computeMinorReleasePace(rawReleases);
   });
 
   protected readonly peakPace = computed(() => {
@@ -234,7 +157,7 @@ export class ReleasePaceChart {
   protected readonly chartPaths = computed(() => {
     const history = this.releasePace();
     const N = history.length;
-    if (N === 0) return { line: '', area: '', points: [] as (ReleasePaceItem & { x: number; y: number })[] };
+    if (N === 0) return { line: '', area: '', points: [] as (MinorPaceItem & { x: number; y: number })[] };
 
     const width = 600;
     const height = 180;
@@ -243,7 +166,7 @@ export class ReleasePaceChart {
     const dx = N > 1 ? width / (N - 1) : 0;
 
     const points: string[] = [];
-    const pointsList: (ReleasePaceItem & { x: number; y: number })[] = [];
+    const pointsList: (MinorPaceItem & { x: number; y: number })[] = [];
 
     for (let i = 0; i < N; i++) {
       const h = history[i];

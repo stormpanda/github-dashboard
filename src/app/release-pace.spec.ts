@@ -1,91 +1,110 @@
 import '@angular/compiler';
 import { describe, it, expect } from 'vitest';
-import { computeReleasePace } from './release-pace-chart';
+import { groupReleasesByMinor, computeMinorReleasePace } from './release-utils';
+import { Release } from './github';
 
-describe('computeReleasePace', () => {
-  it('should return empty array when no releases provided', () => {
-    expect(computeReleasePace([])).toEqual([]);
-    expect(computeReleasePace(null as any)).toEqual([]);
+describe('groupReleasesByMinor & computeMinorReleasePace', () => {
+  it('should return empty arrays when no releases provided', () => {
+    expect(groupReleasesByMinor([])).toEqual([]);
+    expect(computeMinorReleasePace([])).toEqual([]);
   });
 
-  it('should calculate downloads per day until next release drops', () => {
-    const releases = [
+  it('should merge patch versions into minor version series and pick peak download count', () => {
+    const rawReleases: any[] = [
       {
-        tag_name: 'v2.0.0',
-        name: 'Version 2.0.0',
-        published_at: '2024-01-21T00:00:00Z',
-        assets: [{ download_count: 500 }]
+        tag_name: '0.9.2',
+        name: 'Megingiard 0.9.2',
+        published_at: '2026-09-06T16:26:53Z',
+        assets: [{ download_count: 3933 }]
       },
       {
-        tag_name: 'v1.0.0',
-        name: 'Version 1.0.0',
-        published_at: '2024-01-01T00:00:00Z',
-        assets: [{ download_count: 1000 }, { download_count: 1000 }]
-      }
-    ];
-
-    // Simulated "now" for test stability: 2024-01-31 (10 days after v2.0.0)
-    const fixedNow = new Date('2024-01-31T00:00:00Z');
-    const result = computeReleasePace(releases, fixedNow);
-
-    expect(result.length).toBe(2);
-
-    // v1.0.0 is oldest (index 0)
-    const v1 = result[0];
-    expect(v1.tag).toBe('v1.0.0');
-    expect(v1.totalDownloads).toBe(2000);
-    expect(v1.durationDays).toBe(20); // Jan 1 to Jan 21 = 20 days
-    expect(v1.dailyAvg).toBe(100); // 2000 / 20 = 100
-    expect(v1.dailyAvgFormatted).toBe('100');
-    expect(v1.isCurrent).toBe(false);
-
-    // v2.0.0 is newest (index 1)
-    const v2 = result[1];
-    expect(v2.tag).toBe('v2.0.0');
-    expect(v2.totalDownloads).toBe(500);
-    expect(v2.durationDays).toBe(10); // Jan 21 to Jan 31 = 10 days
-    expect(v2.dailyAvg).toBe(50); // 500 / 10 = 50
-    expect(v2.dailyAvgFormatted).toBe('50');
-    expect(v2.isCurrent).toBe(true);
-  });
-
-  it('should clamp duration to minimum of 1 day for same-day releases', () => {
-    const releases = [
-      {
-        tag_name: 'v1.0.0',
-        published_at: '2024-05-01T10:00:00Z',
-        assets: [{ download_count: 40 }]
+        tag_name: '0.9.1',
+        name: 'Megingiard 0.9.1',
+        published_at: '2026-09-06T15:58:25Z',
+        assets: [{ download_count: 34 }]
       },
       {
-        tag_name: 'v1.0.1',
-        published_at: '2024-05-01T12:00:00Z', // 2 hours later
-        assets: [{ download_count: 10 }]
+        tag_name: '0.9.0',
+        name: 'Megingiard 0.9.0',
+        published_at: '2026-09-04T15:48:35Z',
+        assets: [{ download_count: 1839 }]
+      },
+      {
+        tag_name: '0.8.0',
+        name: 'Megingiard 0.8.0',
+        published_at: '2026-08-11T20:28:29Z',
+        assets: [{ download_count: 4479 }]
       }
     ];
 
-    const fixedNow = new Date('2024-05-01T14:00:00Z');
-    const result = computeReleasePace(releases, fixedNow);
+    const groups = groupReleasesByMinor(rawReleases as Release[]);
+    expect(groups.length).toBe(2);
 
-    expect(result[0].durationDays).toBe(1);
-    expect(result[0].dailyAvg).toBe(40); // 40 / 1 = 40
+    // Oldest series: 0.8.x
+    const g08 = groups[0];
+    expect(g08.minorKey).toBe('0.8.x');
+    expect(g08.maxReleaseDownloads).toBe(4479);
+    expect(g08.peakReleaseTag).toBe('0.8.0');
+    expect(g08.totalDownloadsAll).toBe(4479);
+
+    // Newest series: 0.9.x
+    const g09 = groups[1];
+    expect(g09.minorKey).toBe('0.9.x');
+    // Peak version in 0.9.x is 0.9.2 with 3933 downloads
+    expect(g09.maxReleaseDownloads).toBe(3933);
+    expect(g09.peakReleaseTag).toBe('0.9.2');
+    // Total aggregated downloads in 0.9.x is 1839 + 34 + 3933 = 5806
+    expect(g09.totalDownloadsAll).toBe(5806);
+    expect(g09.releases.length).toBe(3);
   });
 
-  it('should handle single release and calculate pace until today', () => {
-    const releases = [
+  it('should calculate pace across the entire minor version relevant timeframe without hotfix spikes', () => {
+    const rawReleases: any[] = [
       {
-        tag_name: 'v1.0.0',
-        published_at: '2024-06-01T00:00:00Z',
-        assets: [{ download_count: 140 }]
+        tag_name: '0.8.0',
+        published_at: '2026-08-11T00:00:00Z',
+        assets: [{ download_count: 2400 }]
+      },
+      {
+        tag_name: '0.9.0',
+        published_at: '2026-09-01T00:00:00Z', // 21 days after 0.8.0
+        assets: [{ download_count: 1000 }]
+      },
+      {
+        tag_name: '0.9.1',
+        published_at: '2026-09-01T02:00:00Z', // 2 hours after 0.9.0
+        assets: [{ download_count: 100 }]
+      },
+      {
+        tag_name: '0.9.2',
+        published_at: '2026-09-02T00:00:00Z', // 1 day after 0.9.0
+        assets: [{ download_count: 2000 }]
       }
     ];
 
-    const fixedNow = new Date('2024-06-08T00:00:00Z'); // 7 days later
-    const result = computeReleasePace(releases, fixedNow);
+    // Simulated now: 2026-09-11 (10 days after 0.9.0 dropped)
+    const fixedNow = new Date('2026-09-11T00:00:00Z');
+    const paceList = computeMinorReleasePace(rawReleases as Release[], fixedNow);
 
-    expect(result.length).toBe(1);
-    expect(result[0].tag).toBe('v1.0.0');
-    expect(result[0].durationDays).toBe(7);
-    expect(result[0].dailyAvg).toBe(20); // 140 / 7 = 20
-    expect(result[0].isCurrent).toBe(true);
+    expect(paceList.length).toBe(2);
+
+    // 0.8.x: Aug 11 to Sept 1 = 21 days
+    const p08 = paceList[0];
+    expect(p08.tag).toBe('0.8.x');
+    expect(p08.durationDays).toBe(21);
+    expect(p08.totalDownloads).toBe(2400);
+    expect(p08.dailyAvg).toBeCloseTo(2400 / 21, 1);
+
+    // 0.9.x: Sept 1 to Sept 11 = 10 days
+    // Aggregated downloads = 1000 + 100 + 2000 = 3100
+    // Daily average = 3100 / 10 = 310/day (NO 2-hour hotfix spike!)
+    const p09 = paceList[1];
+    expect(p09.tag).toBe('0.9.x');
+    expect(p09.peakTag).toBe('0.9.2');
+    expect(p09.durationDays).toBe(10);
+    expect(p09.totalDownloads).toBe(3100);
+    expect(p09.dailyAvg).toBe(310);
+    expect(p09.dailyAvgFormatted).toBe('310');
+    expect(p09.isCurrent).toBe(true);
   });
 });
