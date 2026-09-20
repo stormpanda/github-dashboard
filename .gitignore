@@ -2,6 +2,10 @@
 
 # Compiled output
 /dist
+/release
+/dist-electron
+/.npm
+/Library
 /tmp
 /out-tsc
 /bazel-out
