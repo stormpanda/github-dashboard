@@ -151,7 +151,7 @@ export class GithubService {
         }),
         catchError((err) => {
           console.error('Failed to load repositories:', err);
-          const errMsg = err.error?.error || 'Failed to retrieve repository configurations. Verify that your .env file is set up with a valid GITHUB_TOKEN.';
+          const errMsg = err.error?.details || err.error?.error || 'Failed to retrieve repository configurations. Verify that your .env file is set up with a valid GITHUB_TOKEN.';
           this.error.set(errMsg);
           return of([]);
         }),
@@ -205,7 +205,7 @@ export class GithubService {
       },
       error: (err) => {
         console.error('Error fetching repository summary:', err);
-        const errMsg = err.error?.error || 'Failed to retrieve repository metrics. Please check your network and GITHUB_TOKEN credentials.';
+        const errMsg = err.error?.details || err.error?.error || 'Failed to retrieve repository metrics. Please check your network and GITHUB_TOKEN credentials.';
         this.summaryError.set(errMsg);
         this.loadingSummary.set(false);
       }

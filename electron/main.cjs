@@ -59,21 +59,31 @@ function waitForServer(url, maxWaitMs = 20000) {
   });
 }
 
+let userConfigPath = null;
+
 /**
- * Load environment variables from .env file candidates
+ * Load environment variables securely from user configuration.
+ * Never packages or embeds secrets into the application binary.
  */
 function loadEnvVariables() {
-  const candidates = [
-    path.join(process.cwd(), '.env'),
-    path.join(app.getPath('userData'), '.env'),
-    path.join(app.getAppPath(), '.env'),
-    path.join(__dirname, '../.env')
-  ];
+  userConfigPath = path.join(app.getPath('userData'), '.env');
+
+  // Candidate paths:
+  // 1. User's persistent configuration in Application Support (outside app bundle)
+  // 2. Local workspace .env only when running un-packaged in development mode
+  const candidates = [userConfigPath];
+  if (!app.isPackaged) {
+    candidates.push(
+      path.join(process.cwd(), '.env'),
+      path.join(__dirname, '../.env')
+    );
+  }
 
   const env = { ...process.env };
+  let loadedFrom = null;
 
   for (const filePath of candidates) {
-    if (fs.existsSync(filePath)) {
+    if (filePath && fs.existsSync(filePath)) {
       try {
         const content = fs.readFileSync(filePath, 'utf-8');
         for (const line of content.split('\n')) {
@@ -86,17 +96,42 @@ function loadEnvVariables() {
               if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
                 val = val.substring(1, val.length - 1);
               }
-              if (!env[key]) {
-                env[key] = val;
-              }
+              env[key] = val;
+              process.env[key] = val;
             }
           }
         }
+        loadedFrom = filePath;
         console.log(`Loaded environment from ${filePath}`);
         break;
       } catch (err) {
         console.warn(`Failed reading .env from ${filePath}:`, err);
       }
+    }
+  }
+
+  // If user configuration does not exist yet in Application Support, create a template
+  if (!fs.existsSync(userConfigPath)) {
+    try {
+      fs.mkdirSync(app.getPath('userData'), { recursive: true });
+      if (!app.isPackaged && loadedFrom) {
+        // In local development, seed from local dev .env
+        fs.copyFileSync(loadedFrom, userConfigPath);
+        console.log(`Initialized user configuration file from dev environment at ${userConfigPath}`);
+      } else {
+        // In production / packaged app, create an empty template with no secrets
+        const template = `# GitHub Dashboard Configuration
+# Enter your GitHub Personal Access Token:
+GITHUB_TOKEN=
+
+# Comma-separated list of repositories to track (owner/repo):
+GITHUB_REPOS=stormpanda/megingiard,stormpanda/github-dashboard
+`;
+        fs.writeFileSync(userConfigPath, template, 'utf-8');
+        console.log(`Created new configuration template at ${userConfigPath}`);
+      }
+    } catch (e) {
+      console.warn('Could not initialize .env in userData:', e);
     }
   }
 
@@ -107,9 +142,25 @@ function loadEnvVariables() {
  * Start the built Angular SSR / Express server in an isolated utilityProcess
  */
 async function startServer() {
-  if (isDev && process.env.DEV_SERVER_URL) {
-    serverUrl = process.env.DEV_SERVER_URL;
-    return serverUrl;
+  if (isDev) {
+    const devUrl = process.env.DEV_SERVER_URL || 'http://localhost:4200';
+    const isDevRunning = await new Promise((resolve) => {
+      const req = http.get(devUrl, (res) => {
+        res.resume();
+        resolve(true);
+      });
+      req.on('error', () => resolve(false));
+      req.setTimeout(1000, () => {
+        req.destroy();
+        resolve(false);
+      });
+    });
+
+    if (isDevRunning) {
+      console.log(`Connecting to active development server at ${devUrl}`);
+      serverUrl = devUrl;
+      return serverUrl;
+    }
   }
 
   const port = await getAvailablePort(4000);
@@ -226,6 +277,35 @@ function setupMenu() {
           }
         ]
       : []),
+    {
+      label: 'File',
+      submenu: [
+        {
+          label: 'Open Configuration (.env)...',
+          accelerator: 'CmdOrCtrl+,',
+          click: () => {
+            if (userConfigPath && fs.existsSync(userConfigPath)) {
+              shell.openPath(userConfigPath);
+            } else {
+              const workspaceEnv = '/Users/maikthomalla/Development/github-dashboard/.env';
+              if (fs.existsSync(workspaceEnv)) {
+                shell.openPath(workspaceEnv);
+              }
+            }
+          }
+        },
+        {
+          label: 'Show Configuration in Finder',
+          click: () => {
+            if (userConfigPath && fs.existsSync(userConfigPath)) {
+              shell.showItemInFolder(userConfigPath);
+            }
+          }
+        },
+        { type: 'separator' },
+        { role: isMac ? 'close' : 'quit' }
+      ]
+    },
     {
       label: 'Edit',
       submenu: [

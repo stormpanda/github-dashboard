@@ -9,26 +9,37 @@ import { join } from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
 
 // Custom .env loader to run in pure Node during SSR
-if (existsSync('.env')) {
-  try {
-    const envContent = readFileSync('.env', 'utf-8');
-    for (const line of envContent.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed && !trimmed.startsWith('#')) {
-        const idx = trimmed.indexOf('=');
-        if (idx > 0) {
-          const key = trimmed.substring(0, idx).trim();
-          let value = trimmed.substring(idx + 1).trim();
-          if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-            value = value.substring(1, value.length - 1);
+const envCandidates = [
+  '.env',
+  join(process.cwd(), '.env'),
+  join(process.env['HOME'] || '', 'Library/Application Support/github-dashboard/.env'),
+];
+
+for (const envCandidate of envCandidates) {
+  if (existsSync(envCandidate)) {
+    try {
+      const envContent = readFileSync(envCandidate, 'utf-8');
+      for (const line of envContent.split('\n')) {
+        const trimmed = line.trim();
+        if (trimmed && !trimmed.startsWith('#')) {
+          const idx = trimmed.indexOf('=');
+          if (idx > 0) {
+            const key = trimmed.substring(0, idx).trim();
+            let value = trimmed.substring(idx + 1).trim();
+            if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+              value = value.substring(1, value.length - 1);
+            }
+            if (!process.env[key]) {
+              process.env[key] = value;
+            }
           }
-          process.env[key] = value;
         }
       }
+      console.log(`Loaded local .env configuration variables from ${envCandidate}`);
+      break;
+    } catch (err) {
+      console.error(`Error loading .env file from ${envCandidate}:`, err);
     }
-    console.log('Loaded local .env configuration variables');
-  } catch (err) {
-    console.error('Error loading .env file:', err);
   }
 }
 
