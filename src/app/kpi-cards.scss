@@ -2,15 +2,15 @@
 
 .metrics-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 20px;
 
   @media (max-width: 1200px) {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  @media (max-width: 768px) {
-    grid-template-columns: 1fr;
+  @media (max-width: 640px) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -18,17 +18,17 @@
   background: $bg-glass;
   border: 1px solid $border-glass;
   border-radius: 16px;
-  padding: 24px;
+  padding: 22px 24px;
   backdrop-filter: $blur-glass;
   -webkit-backdrop-filter: $blur-glass;
   position: relative;
   overflow: hidden;
-  animation: cardAppear 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: cardAppear 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.25s ease, box-shadow 0.25s ease;
   box-shadow: $shadow-glass;
 
   &:hover {
-    transform: translateY(-6px);
+    transform: translateY(-4px);
     border-color: $border-glass-light;
   }
 
@@ -47,11 +47,12 @@
     align-items: center;
     justify-content: space-between;
     margin-bottom: 12px;
+    gap: 8px;
 
     .metric-title {
-      font-size: 13px;
+      font-size: 12px;
       color: $text-secondary;
-      font-weight: 500;
+      font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.5px;
     }
@@ -66,44 +67,51 @@
     font-weight: 700;
     color: #fff;
     letter-spacing: -0.5px;
+    font-variant-numeric: tabular-nums;
+
+    &.muted {
+      color: $text-muted;
+    }
   }
 
   .metric-sub {
     font-size: 12px;
     color: $text-secondary;
     margin-top: 6px;
-    opacity: 0.85;
+    line-height: 1.4;
 
     b {
       color: #fff;
     }
   }
 
-  // Card themes
   &.views {
     &:hover {
-      box-shadow: 0 12px 30px rgba(59, 130, 246, 0.16), $shadow-glass;
+      box-shadow: 0 12px 28px rgba(59, 130, 246, 0.16), $shadow-glass;
       border-color: rgba(59, 130, 246, 0.35);
     }
     &::before { background: linear-gradient(to bottom, $accent-blue, #60a5fa); }
   }
+
   &.uniques {
     &:hover {
-      box-shadow: 0 12px 30px rgba(16, 185, 129, 0.16), $shadow-glass;
+      box-shadow: 0 12px 28px rgba(16, 185, 129, 0.16), $shadow-glass;
       border-color: rgba(16, 185, 129, 0.35);
     }
     &::before { background: linear-gradient(to bottom, $accent-emerald, #34d399); }
   }
+
   &.downloads {
     &:hover {
-      box-shadow: 0 12px 30px rgba(245, 158, 11, 0.16), $shadow-glass;
+      box-shadow: 0 12px 28px rgba(245, 158, 11, 0.16), $shadow-glass;
       border-color: rgba(245, 158, 11, 0.35);
     }
     &::before { background: linear-gradient(to bottom, $accent-orange, #fbbf24); }
   }
+
   &.stars {
     &:hover {
-      box-shadow: 0 12px 30px rgba(139, 92, 246, 0.16), $shadow-glass;
+      box-shadow: 0 12px 28px rgba(139, 92, 246, 0.16), $shadow-glass;
       border-color: rgba(139, 92, 246, 0.35);
     }
     &::before { background: linear-gradient(to bottom, $accent-purple, #c084fc); }
@@ -113,7 +121,7 @@
 @keyframes cardAppear {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;

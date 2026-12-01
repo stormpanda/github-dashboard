@@ -1,141 +1,202 @@
 @use 'variables' as *;
+@use 'shared' as *;
 
 .dashboard-container {
   display: flex;
   width: 100vw;
   height: 100vh;
-  background: radial-gradient(circle at 75% 20%, rgba(139, 92, 246, 0.1) 0%, rgba(6, 9, 19, 0) 60%),
-              radial-gradient(circle at 25% 75%, rgba(59, 130, 246, 0.1) 0%, rgba(6, 9, 19, 0) 60%),
+  background: radial-gradient(circle at 75% 20%, rgba(139, 92, 246, 0.12) 0%, rgba(6, 9, 19, 0) 55%),
+              radial-gradient(circle at 25% 75%, rgba(59, 130, 246, 0.12) 0%, rgba(6, 9, 19, 0) 55%),
               $bg-dark;
   overflow: hidden;
   position: relative;
+
+  &.electron-mac {
+    .content-header {
+      -webkit-app-region: drag;
+
+      button,
+      a {
+        -webkit-app-region: no-drag;
+      }
+    }
+  }
 }
 
-// Glassmorphism Ambient Glow Blobs
+// Static, GPU-friendly ambient background glows
 .bg-glow {
   position: absolute;
   border-radius: 50%;
-  filter: blur(140px);
-  opacity: 0.22;
+  filter: blur(110px);
+  opacity: 0.18;
   pointer-events: none;
   z-index: 0;
-  transition: all 1s ease-in-out;
 }
 
 .blob-1 {
-  width: 550px;
-  height: 550px;
-  background: radial-gradient(circle, rgba($accent-purple, 0.8) 0%, transparent 70%);
-  top: -5%;
-  left: 20%;
-  animation: float-1 25s infinite alternate ease-in-out;
+  width: 520px;
+  height: 520px;
+  background: radial-gradient(circle, rgba($accent-purple, 0.75) 0%, transparent 70%);
+  top: -8%;
+  left: 22%;
 }
 
 .blob-2 {
-  width: 650px;
-  height: 650px;
-  background: radial-gradient(circle, rgba($accent-blue, 0.8) 0%, transparent 70%);
-  bottom: -10%;
-  right: 10%;
-  animation: float-2 30s infinite alternate ease-in-out;
+  width: 600px;
+  height: 600px;
+  background: radial-gradient(circle, rgba($accent-blue, 0.75) 0%, transparent 70%);
+  bottom: -14%;
+  right: 8%;
 }
 
 .blob-3 {
-  width: 450px;
-  height: 450px;
-  background: radial-gradient(circle, rgba(#ec4899, 0.7) 0%, transparent 70%);
-  top: 45%;
-  left: 5%;
-  animation: float-3 20s infinite alternate ease-in-out;
+  width: 420px;
+  height: 420px;
+  background: radial-gradient(circle, rgba($accent-emerald, 0.55) 0%, transparent 70%);
+  top: 22%;
+  right: 26%;
 }
 
-.blob-4 {
-  width: 500px;
-  height: 500px;
-  background: radial-gradient(circle, rgba($accent-emerald, 0.6) 0%, transparent 70%);
-  top: 15%;
-  right: 25%;
-  animation: float-4 28s infinite alternate ease-in-out;
-}
+.sidebar-backdrop {
+  display: none;
 
-@keyframes float-1 {
-  0% { transform: translate(0, 0) scale(1); }
-  100% { transform: translate(90px, 60px) scale(1.15); }
-}
-
-@keyframes float-2 {
-  0% { transform: translate(0, 0) scale(1.1); }
-  100% { transform: translate(-100px, -50px) scale(0.95); }
-}
-
-@keyframes float-3 {
-  0% { transform: translate(0, 0) scale(0.9); }
-  100% { transform: translate(70px, -90px) scale(1.2); }
-}
-
-@keyframes float-4 {
-  0% { transform: translate(0, 0) scale(1); }
-  100% { transform: translate(-70px, 80px) scale(0.85); }
+  @media (max-width: 1024px) {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 18, 0.65);
+    backdrop-filter: blur(4px);
+    z-index: 25;
+  }
 }
 
 // Main Content Area
 .main-content {
   flex: 1;
+  min-width: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   position: relative;
+  z-index: 1;
 }
 
 .content-header {
-  padding: 32px 40px;
+  padding: 24px 32px;
   border-bottom: 1px solid $border-glass;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 32px;
-  background: rgba(10, 15, 30, 0.25);
+  gap: 20px;
+  background: rgba(10, 15, 30, 0.32);
   backdrop-filter: $blur-glass;
   -webkit-backdrop-filter: $blur-glass;
   z-index: 5;
+  flex-wrap: wrap;
+
+  &.empty-top-bar {
+    border-bottom: none;
+    background: transparent;
+    backdrop-filter: none;
+    padding: 16px 24px 0;
+    min-height: 48px;
+  }
+
+  @media (max-width: 900px) {
+    padding: 18px 20px;
+  }
+
+  .header-leading {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    flex: 1;
+    min-width: 240px;
+  }
+
+  .sidebar-toggle-btn {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    margin-top: 2px;
+    border-radius: 9px;
+    border: 1px solid $border-glass;
+    background: rgba(255, 255, 255, 0.04);
+    color: $text-secondary;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+
+    &:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.09);
+      border-color: $border-glass-hover;
+    }
+
+    &.mobile-only {
+      display: none;
+      @media (max-width: 1024px) {
+        display: inline-flex;
+      }
+    }
+
+    &.desktop-only {
+      display: inline-flex;
+      @media (max-width: 1024px) {
+        display: none;
+      }
+    }
+  }
 
   .repo-details {
     flex: 1;
+    min-width: 0;
 
     .repo-details-title-row {
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: 12px;
+      flex-wrap: wrap;
 
       h2 {
-        font-size: 26px;
+        font-size: 24px;
         font-weight: 700;
         color: #fff;
-        letter-spacing: -0.5px;
+        letter-spacing: -0.4px;
+        overflow-wrap: anywhere;
+
+        @media (max-width: 900px) {
+          font-size: 20px;
+        }
       }
 
       .github-link {
         font-size: 12px;
-        color: $accent-blue;
+        color: #93c5fd;
         text-decoration: none;
-        background: rgba(59, 130, 246, 0.08);
-        border: 1px solid rgba(59, 130, 246, 0.2);
+        background: rgba(59, 130, 246, 0.1);
+        border: 1px solid rgba(59, 130, 246, 0.25);
         padding: 4px 10px;
         border-radius: 6px;
         font-weight: 500;
+        white-space: nowrap;
         transition: all 0.2s ease;
 
         &:hover {
-          background: rgba(59, 130, 246, 0.16);
-          border-color: rgba(59, 130, 246, 0.4);
+          background: rgba(59, 130, 246, 0.18);
+          border-color: rgba(59, 130, 246, 0.45);
           box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);
         }
       }
     }
 
     .repo-desc {
-      font-size: 14px;
+      font-size: 13.5px;
       color: $text-secondary;
       margin-top: 6px;
       max-width: 720px;
@@ -146,38 +207,48 @@
   .header-actions {
     display: flex;
     align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+
+    .sync-toast {
+      font-size: 12px;
+      font-weight: 600;
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      padding: 5px 10px;
+      border-radius: 8px;
+    }
 
     .action-btn {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 8px;
-      background: rgba(255, 255, 255, 0.03);
+      background: rgba(255, 255, 255, 0.04);
       border: 1px solid $border-glass;
       color: $text-primary;
-      padding: 10px 18px;
+      padding: 9px 16px;
       border-radius: 10px;
       font-weight: 500;
-      font-size: 14px;
+      font-size: 13.5px;
       cursor: pointer;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
       transition: all 0.2s ease;
 
       &:hover:not(:disabled) {
-        background: rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.09);
         border-color: $border-glass-hover;
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
       }
 
       &:disabled {
-        opacity: 0.5;
+        opacity: 0.55;
         cursor: not-allowed;
       }
 
       .spinner.mini {
         width: 14px;
         height: 14px;
-        border: 2px solid rgba(255, 255, 255, 0.1);
+        border: 2px solid rgba(255, 255, 255, 0.15);
         border-top: 2px solid #fff;
         border-radius: 50%;
         animation: spin 0.8s linear infinite;
@@ -186,28 +257,73 @@
   }
 }
 
+// Inline Warning Banner
+.warning-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  color: #fde68a;
+  font-size: 13px;
+  line-height: 1.45;
+
+  .warning-icon {
+    font-size: 18px;
+    flex-shrink: 0;
+  }
+
+  .warning-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .warning-action-btn {
+    flex-shrink: 0;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    color: #fef3c7;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(245, 158, 11, 0.26);
+    }
+  }
+}
+
 // Dashboard States
-.dashboard-loading-state, .dashboard-error-state, .empty-dashboard {
+.dashboard-loading-state,
+.dashboard-error-state,
+.empty-dashboard {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 48px;
+  padding: 40px 24px;
 
   .spinner.large {
-    width: 48px;
-    height: 48px;
-    border: 4px solid rgba(139, 92, 246, 0.1);
+    width: 44px;
+    height: 44px;
+    border: 4px solid rgba(139, 92, 246, 0.15);
     border-top: 4px solid $accent-purple;
     border-radius: 50%;
-    animation: spin 1s linear infinite;
-    margin-bottom: 24px;
+    animation: spin 0.9s linear infinite;
+    margin-bottom: 20px;
   }
 
-  h2, h3 {
-    font-size: 22px;
+  h2,
+  h3 {
+    font-size: 21px;
     font-weight: 600;
     color: #fff;
     margin-bottom: 8px;
@@ -216,20 +332,26 @@
   p {
     font-size: 14px;
     color: $text-secondary;
-    max-width: 420px;
+    max-width: 460px;
     line-height: 1.6;
     margin-bottom: 24px;
+
+    strong {
+      color: #fff;
+    }
   }
 
-  .empty-icon {
-    font-size: 48px;
-    margin-bottom: 20px;
-  }
-
+  .empty-icon,
   .error-icon {
-    font-size: 48px;
-    color: #f87171;
+    font-size: 44px;
     margin-bottom: 16px;
+  }
+
+  .state-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
   }
 
   .retry-btn {
@@ -248,61 +370,54 @@
       box-shadow: 0 0 16px rgba(139, 92, 246, 0.35);
     }
   }
+
+  .secondary-btn {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid $border-glass-hover;
+    color: $text-primary;
+    padding: 10px 18px;
+    border-radius: 10px;
+    font-size: 14px;
+    cursor: pointer;
+    font-weight: 500;
+    transition: all 0.2s ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+  }
 }
 
 // Dashboard Grid Layout
 .dashboard-grid {
   flex: 1;
   overflow-y: auto;
-  padding: 32px 40px;
+  padding: 28px 32px;
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 24px;
+  transition: opacity 0.2s ease;
+  @include custom-scrollbar;
 
-  &::-webkit-scrollbar {
-    width: 6px;
+  &.refreshing {
+    opacity: 0.72;
   }
-  &::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  &::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.08);
-    border-radius: 3px;
-    border: 1px solid rgba(255, 255, 255, 0.03);
-  }
-  &::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.18);
+
+  @media (max-width: 900px) {
+    padding: 20px;
+    gap: 20px;
   }
 }
 
 .grid-section.split-2 {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
+  align-items: stretch;
 
-  @media (max-width: 1100px) {
-    grid-template-columns: 1fr;
+  @media (max-width: 1120px) {
+    grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.grid-section.split-3 {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
-
-  @media (max-width: 1400px) {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  @media (max-width: 900px) {
-    grid-template-columns: 1fr;
-  }
-}
-
-.column-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
 }
 
 // Bottom footer details
@@ -310,11 +425,13 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 11px;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
   color: $text-muted;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
   padding-top: 16px;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 @keyframes spin {

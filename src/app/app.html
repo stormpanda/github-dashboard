@@ -1,9 +1,15 @@
-<div class="dashboard-container">
-  <!-- Glowing Background Blobs for Glassmorphism -->
-  <div class="bg-glow blob-1"></div>
-  <div class="bg-glow blob-2"></div>
-  <div class="bg-glow blob-3"></div>
-  <div class="bg-glow blob-4"></div>
+<div class="dashboard-container"
+     [class.electron-mac]="githubService.isMacDesktop()"
+     [class.sidebar-collapsed]="githubService.sidebarCollapsed()">
+  <!-- Ambient Background Glows for Glassmorphism (static for GPU efficiency) -->
+  <div class="bg-glow blob-1" aria-hidden="true"></div>
+  <div class="bg-glow blob-2" aria-hidden="true"></div>
+  <div class="bg-glow blob-3" aria-hidden="true"></div>
+
+  <!-- Mobile Sidebar Backdrop -->
+  @if (githubService.sidebarOpen()) {
+    <div class="sidebar-backdrop" (click)="githubService.closeMobileSidebar()" aria-hidden="true"></div>
+  }
 
   <!-- Left Sidebar Subcomponent -->
   <app-sidebar />
@@ -13,49 +19,95 @@
     @if (githubService.selectedRepo(); as active) {
       <!-- Main Content Header -->
       <header class="content-header">
-        <div class="repo-details">
-          <div class="repo-details-title-row">
-            <h2>{{ active.fullName }}</h2>
-            <a [href]="active.htmlUrl" target="_blank" class="github-link" rel="noopener">
-              View on GitHub ↗
-            </a>
+        <div class="header-leading">
+          <button type="button"
+                  class="sidebar-toggle-btn mobile-only"
+                  (click)="githubService.toggleMobileSidebar()"
+                  [attr.aria-expanded]="githubService.sidebarOpen()"
+                  aria-label="Toggle repository sidebar">
+            <span aria-hidden="true">☰</span>
+          </button>
+          <button type="button"
+                  class="sidebar-toggle-btn desktop-only"
+                  (click)="githubService.toggleSidebarCollapse()"
+                  [attr.aria-expanded]="!githubService.sidebarCollapsed()"
+                  [attr.title]="githubService.sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
+                  [attr.aria-label]="githubService.sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar'">
+            <span aria-hidden="true">{{ githubService.sidebarCollapsed() ? '»' : '«' }}</span>
+          </button>
+
+          <div class="repo-details">
+            <div class="repo-details-title-row">
+              <h2>{{ active.fullName }}</h2>
+              <a [href]="active.htmlUrl" target="_blank" class="github-link" rel="noopener noreferrer">
+                View on GitHub <span aria-hidden="true">↗</span>
+              </a>
+            </div>
+            @if (active.description) {
+              <p class="repo-desc">{{ active.description }}</p>
+            }
           </div>
-          <p class="repo-desc">{{ active.description }}</p>
         </div>
 
         <div class="header-actions">
-          <button id="refresh-dashboard-btn" 
-                  (click)="githubService.refreshActive()" 
-                  [disabled]="githubService.loadingSummary()" 
+          @if (githubService.justSynced()) {
+            <span class="sync-toast" role="status" aria-live="polite">Updated</span>
+          }
+          <button type="button"
+                  id="refresh-dashboard-btn"
+                  (click)="githubService.refreshActive()"
+                  [disabled]="githubService.loadingSummary()"
                   class="action-btn refresh-btn">
             @if (githubService.loadingSummary()) {
-              <span class="spinner mini"></span>
+              <span class="spinner mini" aria-hidden="true"></span>
               <span>Syncing...</span>
             } @else {
-              <span>🔄 Sync Data</span>
+              <span aria-hidden="true">🔄</span>
+              <span>Sync Data</span>
             }
           </button>
         </div>
       </header>
 
       <!-- Main Dashboard Body -->
-      @if (githubService.loadingSummary() && !githubService.summary()) {
-        <div class="dashboard-loading-state">
-          <div class="spinner large"></div>
-          <h3>Running Marketing Profilers</h3>
-          <p>Requesting Views, Clones, Referrers, and Stargazer followers via local \`gh\` CLI...</p>
+      @if (githubService.loadingSummary() && !githubService.isSummaryForSelected()) {
+        <div class="dashboard-loading-state" role="status" aria-live="polite">
+          <div class="spinner large" aria-hidden="true"></div>
+          <h3>Fetching Repository Analytics</h3>
+          <p>Loading views, clones, referrers, releases, and stargazer profiles from the GitHub API for <strong>{{ active.fullName }}</strong>...</p>
         </div>
       } @else if (githubService.summaryError()) {
-        <div class="dashboard-error-state">
-          <span class="error-icon">⚠️</span>
+        <div class="dashboard-error-state" role="alert">
+          <span class="error-icon" aria-hidden="true">⚠️</span>
           <h3>Analytics Retrieval Failed</h3>
           <p>{{ githubService.summaryError() }}</p>
-          <button id="retry-metrics-btn" (click)="githubService.refreshActive()" class="action-btn retry-btn">Retry CLI Fetch</button>
+          <div class="state-actions">
+            <button type="button" id="retry-metrics-btn" (click)="githubService.refreshActive()" class="action-btn retry-btn">Retry Fetch</button>
+            @if (githubService.isDesktop()) {
+              <button type="button" (click)="githubService.openDesktopConfig()" class="action-btn secondary-btn">Open .env Configuration</button>
+            }
+          </div>
         </div>
-      } @else if (githubService.summary()) {
+      } @else if (githubService.isSummaryForSelected()) {
         <!-- Dashboard Content Grid -->
-        <div class="dashboard-grid">
-          
+        <div class="dashboard-grid" [class.refreshing]="githubService.loadingSummary()">
+          @if (githubService.summary()?.warnings?.traffic || githubService.summary()?.warnings?.graphql) {
+            <div class="warning-banner" role="status">
+              <span class="warning-icon" aria-hidden="true">⚠️</span>
+              <div class="warning-body">
+                @if (githubService.summary()?.warnings?.traffic; as trafficWarn) {
+                  <p>{{ trafficWarn }}</p>
+                }
+                @if (githubService.summary()?.warnings?.graphql; as gqlWarn) {
+                  <p>{{ gqlWarn }}</p>
+                }
+              </div>
+              @if (githubService.isDesktop()) {
+                <button type="button" class="warning-action-btn" (click)="githubService.openDesktopConfig()">Open .env</button>
+              }
+            </div>
+          }
+
           <!-- KPI Metrics Row Subcomponent -->
           <app-kpi-cards />
 
@@ -86,17 +138,27 @@
           <!-- Bottom Footer Details -->
           <footer class="dashboard-bottom-info">
             <span>Last synchronized: {{ githubService.summary()?.fetchedAt | date:'medium' }}</span>
-            <span>· Data cached locally on server to avoid rate limits</span>
+            <span>Cached up to 10 min · Click Sync Data to force refresh</span>
           </footer>
-
         </div>
       }
     } @else {
       <!-- Dashboard Empty State (No Repository Selected) -->
+      <header class="content-header empty-top-bar">
+        <button type="button"
+                class="sidebar-toggle-btn mobile-only"
+                (click)="githubService.toggleMobileSidebar()"
+                aria-label="Open repository sidebar">
+          <span aria-hidden="true">☰</span>
+        </button>
+      </header>
       <div class="empty-dashboard">
-        <span class="empty-icon">📈</span>
+        <span class="empty-icon" aria-hidden="true">📈</span>
         <h2>Welcome to GitPulse Dashboard</h2>
-        <p>Select a tracked repository from the sidebar to inspect real-time user interaction and marketing insights.</p>
+        <p>Select a tracked repository from the sidebar to inspect traffic, release velocity, and stargazer insights.</p>
+        @if (githubService.isDesktop()) {
+          <button type="button" (click)="githubService.openDesktopConfig()" class="action-btn retry-btn">Open .env Configuration</button>
+        }
       </div>
     }
   </main>

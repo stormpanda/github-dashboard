@@ -1,4 +1,4 @@
-import { Component, inject, computed } from '@angular/core';
+import { Component, inject, computed, signal } from '@angular/core';
 import { DatePipe, DecimalPipe, LowerCasePipe } from '@angular/common';
 import { GithubService, GitHubUser } from './github';
 
@@ -6,75 +6,128 @@ import { GithubService, GitHubUser } from './github';
   selector: 'app-stargazers-list',
   imports: [DatePipe, DecimalPipe, LowerCasePipe],
   template: `
-    <!-- Stargazers & Forks Tabbed Log Card (with Influence Levels) -->
-    <div class="data-card stargazers-card tabbed-card">
+    <section class="data-card stargazers-card tabbed-card" aria-label="Stargazers and forks community log">
       <div class="card-header tabbed-header">
-        <div class="card-tabs">
-          <button class="tab-btn" 
-                  [class.active]="githubService.activeTab() === 'stargazers'" 
+        <div class="card-tabs" role="tablist" aria-label="Community activity tabs">
+          <button type="button"
+                  role="tab"
+                  id="tab-stargazers"
+                  class="tab-btn"
+                  [class.active]="githubService.activeTab() === 'stargazers'"
+                  [attr.aria-selected]="githubService.activeTab() === 'stargazers'"
+                  aria-controls="panel-community"
                   (click)="githubService.activeTab.set('stargazers')">
-            ⭐ Stargazers
+            <span aria-hidden="true">⭐</span>
+            <span>Stargazers</span>
+            <span class="tab-count">{{ stargazersCount() | number }}</span>
           </button>
-          <button class="tab-btn" 
-                  [class.active]="githubService.activeTab() === 'forks'" 
+          <button type="button"
+                  role="tab"
+                  id="tab-forks"
+                  class="tab-btn"
+                  [class.active]="githubService.activeTab() === 'forks'"
+                  [attr.aria-selected]="githubService.activeTab() === 'forks'"
+                  aria-controls="panel-community"
                   (click)="githubService.activeTab.set('forks')">
-            🔱 Forks
+            <span aria-hidden="true">🔱</span>
+            <span>Forks</span>
+            <span class="tab-count">{{ forksCount() | number }}</span>
           </button>
         </div>
+
         <span class="badge">
           @if (githubService.activeTab() === 'stargazers') {
-            Advocate Followers
+            Advocate Reach
           } @else {
             Repository Copies
           }
         </span>
       </div>
 
-      @if (githubService.activeTab() === 'stargazers') {
-        <div class="stargazers-container">
-          <div class="sort-bar">
-            <span class="sort-label">Sort by:</span>
-            <div class="sort-options">
-              <button class="sort-btn" 
-                      [class.active]="githubService.stargazersSort() === 'date_desc'" 
-                      (click)="githubService.stargazersSort.set('date_desc')">
-                📅 Newest
-              </button>
-              <button class="sort-btn" 
-                      [class.active]="githubService.stargazersSort() === 'date_asc'" 
-                      (click)="githubService.stargazersSort.set('date_asc')">
-                📅 Oldest
-              </button>
-              <button class="sort-btn" 
-                      [class.active]="githubService.stargazersSort() === 'followers'" 
-                      (click)="githubService.stargazersSort.set('followers')">
-                👥 Followers
-              </button>
-              <button class="sort-btn" 
-                      [class.active]="githubService.stargazersSort() === 'repos'" 
-                      (click)="githubService.stargazersSort.set('repos')">
-                💻 Repositories
-              </button>
-            </div>
+      <div class="controls-bar">
+        <div class="sort-bar" role="group" aria-label="Sort community members">
+          <span class="sort-label">Sort:</span>
+          <div class="sort-options">
+            <button type="button"
+                    class="sort-btn"
+                    [class.active]="activeSort() === 'date_desc'"
+                    [attr.aria-pressed]="activeSort() === 'date_desc'"
+                    (click)="setActiveSort('date_desc')">
+              Newest
+            </button>
+            <button type="button"
+                    class="sort-btn"
+                    [class.active]="activeSort() === 'date_asc'"
+                    [attr.aria-pressed]="activeSort() === 'date_asc'"
+                    (click)="setActiveSort('date_asc')">
+              Oldest
+            </button>
+            <button type="button"
+                    class="sort-btn"
+                    [class.active]="activeSort() === 'followers'"
+                    [attr.aria-pressed]="activeSort() === 'followers'"
+                    (click)="setActiveSort('followers')">
+              Followers
+            </button>
+            <button type="button"
+                    class="sort-btn"
+                    [class.active]="activeSort() === 'repos'"
+                    [attr.aria-pressed]="activeSort() === 'repos'"
+                    (click)="setActiveSort('repos')">
+              Repos
+            </button>
           </div>
+        </div>
+
+        <div class="filter-input-wrap">
+          <input type="search"
+                 class="filter-input"
+                 [value]="searchQuery()"
+                 (input)="onSearchInput($event)"
+                 placeholder="Filter by username..."
+                 aria-label="Filter community list by username" />
+          @if (searchQuery()) {
+            <button type="button" class="clear-filter-btn" (click)="searchQuery.set('')" aria-label="Clear filter">
+              ✕
+            </button>
+          }
+        </div>
+      </div>
+
+      <div id="panel-community"
+           class="stargazers-container"
+           role="tabpanel"
+           [attr.aria-labelledby]="githubService.activeTab() === 'stargazers' ? 'tab-stargazers' : 'tab-forks'">
+        @if (githubService.activeTab() === 'stargazers') {
           <div class="stargazers-grid">
             @for (star of stargazersList(); track star.user.login) {
-              <a [href]="star.user.html_url" target="_blank" class="stargazer-item" [class.profiled]="star.user.hasDetailedStats" rel="noopener">
-                <img [src]="star.user.avatar_url" [alt]="star.user.login" class="user-avatar" />
+              <a [href]="star.user.html_url"
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 class="stargazer-item"
+                 [class.profiled]="star.user.hasDetailedStats">
+                <img [src]="star.user.avatar_url"
+                     [alt]="star.user.login"
+                     width="44"
+                     height="44"
+                     loading="lazy"
+                     class="user-avatar" />
                 <div class="user-info">
                   <div class="user-name-row">
                     <span class="user-name">{{ star.user.login }}</span>
                     @if (getInfluenceLabel(star.user); as label) {
-                      <span class="influence-badge" [class]="label | lowercase">
+                      <span class="influence-badge"
+                            [class]="label | lowercase"
+                            [attr.title]="getInfluenceTooltip(star.user, label)">
                         {{ label }}
                       </span>
                     }
                   </div>
-                  
+
                   @if (star.user.hasDetailedStats) {
                     <div class="user-stats-row">
-                      <span class="stat-badge">👥 {{ star.user.followers | number }} followers</span>
-                      <span class="stat-badge">💻 {{ star.user.public_repos }} repos</span>
+                      <span class="stat-badge"><span aria-hidden="true">👥</span> {{ star.user.followers | number }}</span>
+                      <span class="stat-badge"><span aria-hidden="true">💻</span> {{ star.user.public_repos | number }} repos</span>
                     </div>
                   }
                   <span class="starred-date">Starred {{ star.starred_at | date:'shortDate' }}</span>
@@ -82,57 +135,45 @@ import { GithubService, GitHubUser } from './github';
               </a>
             } @empty {
               <div class="empty-state-placeholder">
-                <span class="empty-icon">⭐</span>
-                <span>No stargazers logged yet. Be the first to star!</span>
+                <span class="empty-icon" aria-hidden="true">⭐</span>
+                @if (searchQuery()) {
+                  <span>No stargazers match "{{ searchQuery() }}".</span>
+                } @else {
+                  <span>No stargazers logged yet.</span>
+                }
               </div>
             }
           </div>
-        </div>
-      } @else {
-        <div class="stargazers-container">
-          <div class="sort-bar">
-            <span class="sort-label">Sort by:</span>
-            <div class="sort-options">
-              <button class="sort-btn" 
-                      [class.active]="githubService.forksSort() === 'date_desc'" 
-                      (click)="githubService.forksSort.set('date_desc')">
-                📅 Newest
-              </button>
-              <button class="sort-btn" 
-                      [class.active]="githubService.forksSort() === 'date_asc'" 
-                      (click)="githubService.forksSort.set('date_asc')">
-                📅 Oldest
-              </button>
-              <button class="sort-btn" 
-                      [class.active]="githubService.forksSort() === 'followers'" 
-                      (click)="githubService.forksSort.set('followers')">
-                👥 Followers
-              </button>
-              <button class="sort-btn" 
-                      [class.active]="githubService.forksSort() === 'repos'" 
-                      (click)="githubService.forksSort.set('repos')">
-                💻 Repositories
-              </button>
-            </div>
-          </div>
+        } @else {
           <div class="stargazers-grid">
             @for (fork of forksList(); track fork.id) {
-              <a [href]="fork.html_url" target="_blank" class="stargazer-item" [class.profiled]="fork.owner.hasDetailedStats" rel="noopener">
-                <img [src]="fork.owner.avatar_url" [alt]="fork.owner.login" class="user-avatar" />
+              <a [href]="fork.html_url"
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 class="stargazer-item"
+                 [class.profiled]="fork.owner.hasDetailedStats">
+                <img [src]="fork.owner.avatar_url"
+                     [alt]="fork.owner.login"
+                     width="44"
+                     height="44"
+                     loading="lazy"
+                     class="user-avatar" />
                 <div class="user-info">
                   <div class="user-name-row">
                     <span class="user-name">{{ fork.owner.login }}</span>
                     @if (getInfluenceLabel(fork.owner); as label) {
-                      <span class="influence-badge" [class]="label | lowercase">
+                      <span class="influence-badge"
+                            [class]="label | lowercase"
+                            [attr.title]="getInfluenceTooltip(fork.owner, label)">
                         {{ label }}
                       </span>
                     }
                   </div>
-                  
+
                   @if (fork.owner.hasDetailedStats) {
                     <div class="user-stats-row">
-                      <span class="stat-badge">👥 {{ fork.owner.followers | number }} followers</span>
-                      <span class="stat-badge">💻 {{ fork.owner.public_repos }} repos</span>
+                      <span class="stat-badge"><span aria-hidden="true">👥</span> {{ fork.owner.followers | number }}</span>
+                      <span class="stat-badge"><span aria-hidden="true">💻</span> {{ fork.owner.public_repos | number }} repos</span>
                     </div>
                   }
                   <span class="starred-date">Forked {{ fork.created_at | date:'shortDate' }}</span>
@@ -140,23 +181,41 @@ import { GithubService, GitHubUser } from './github';
               </a>
             } @empty {
               <div class="empty-state-placeholder">
-                <span class="empty-icon">🔱</span>
-                <span>No forks created yet. Be the first to fork/copy!</span>
+                <span class="empty-icon" aria-hidden="true">🔱</span>
+                @if (searchQuery()) {
+                  <span>No forks match "{{ searchQuery() }}".</span>
+                } @else {
+                  <span>No forks created yet.</span>
+                }
               </div>
             }
           </div>
-        </div>
-      }
-    </div>
+        }
+      </div>
+    </section>
   `,
   styleUrl: './stargazers-list.scss',
 })
 export class StargazersList {
   protected readonly githubService = inject(GithubService);
-  protected readonly Math = Math;
+  protected readonly searchQuery = signal('');
+
+  protected readonly stargazersCount = computed(() => this.githubService.summary()?.stargazers.length ?? 0);
+  protected readonly forksCount = computed(() => this.githubService.summary()?.forks.length ?? 0);
+
+  protected readonly activeSort = computed(() =>
+    this.githubService.activeTab() === 'stargazers'
+      ? this.githubService.stargazersSort()
+      : this.githubService.forksSort()
+  );
 
   protected readonly stargazersList = computed(() => {
-    const list = [...(this.githubService.summary()?.stargazers ?? [])];
+    const query = this.searchQuery().trim().toLowerCase();
+    let list = [...(this.githubService.summary()?.stargazers ?? [])];
+    if (query) {
+      list = list.filter((s) => s.user.login.toLowerCase().includes(query));
+    }
+
     const sort = this.githubService.stargazersSort();
     if (sort === 'date_desc') {
       return list.sort((a, b) => new Date(b.starred_at).getTime() - new Date(a.starred_at).getTime());
@@ -174,7 +233,14 @@ export class StargazersList {
   });
 
   protected readonly forksList = computed(() => {
-    const list = [...(this.githubService.summary()?.forks ?? [])];
+    const query = this.searchQuery().trim().toLowerCase();
+    let list = [...(this.githubService.summary()?.forks ?? [])];
+    if (query) {
+      list = list.filter(
+        (f) => f.owner.login.toLowerCase().includes(query) || f.full_name.toLowerCase().includes(query)
+      );
+    }
+
     const sort = this.githubService.forksSort();
     if (sort === 'date_desc') {
       return list.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
@@ -191,6 +257,18 @@ export class StargazersList {
     return list;
   });
 
+  protected setActiveSort(sort: 'date_desc' | 'date_asc' | 'followers' | 'repos'): void {
+    if (this.githubService.activeTab() === 'stargazers') {
+      this.githubService.stargazersSort.set(sort);
+    } else {
+      this.githubService.forksSort.set(sort);
+    }
+  }
+
+  protected onSearchInput(event: Event): void {
+    this.searchQuery.set((event.target as HTMLInputElement).value);
+  }
+
   protected getInfluenceScore(user: GitHubUser): number {
     return (user.followers ?? 0) * 2 + (user.public_repos ?? 0) * 0.5;
   }
@@ -202,5 +280,10 @@ export class StargazersList {
     if (score > 100) return 'Catalyst';
     if (score > 20) return 'Advocate';
     return null;
+  }
+
+  protected getInfluenceTooltip(user: GitHubUser, label: string): string {
+    const score = Math.round(this.getInfluenceScore(user));
+    return `${label} (reach score ${score} = followers × 2 + public repos × 0.5; Titan > 500, Catalyst > 100, Advocate > 20)`;
   }
 }

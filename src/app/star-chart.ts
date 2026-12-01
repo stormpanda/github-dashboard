@@ -1,140 +1,264 @@
 import { Component, inject, computed, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { GithubService } from './github';
+
+interface StarPoint {
+  date: string;
+  x: number;
+  xPct: number;
+  y: number;
+  yPct: number;
+  count: number;
+  added: number;
+  hitLeftPct: number;
+  hitWidthPct: number;
+}
 
 @Component({
   selector: 'app-star-chart',
-  imports: [DatePipe],
+  imports: [DatePipe, DecimalPipe],
   template: `
-    <div class="data-card svg-chart-card">
+    <section class="data-card svg-chart-card" aria-label="Cumulative Star Growth Chart">
       <div class="card-header">
         <div class="card-title-group">
           <h3>Cumulative Star Growth</h3>
-          <p class="card-subtitle">Repository popularity trajectory over stargazer timelines</p>
+          <p class="card-subtitle">
+            @if (isCapped()) {
+              Timeline of the most recent {{ fetchedCount() }} stars (true cumulative total)
+            } @else {
+              Repository star growth plotted on a calendar timeline
+            }
+          </p>
         </div>
-        <span class="badge">Star Growth Velocity</span>
+        <div class="header-badges">
+          @if (isCapped()) {
+            <span class="badge scope-badge">Recent {{ fetchedCount() }}</span>
+          }
+          <span class="badge">Star Velocity</span>
+        </div>
       </div>
+
       <div class="chart-container">
         @if (starGrowthHistory().length > 1) {
-          <div class="svg-chart-wrap">
-            <svg viewBox="0 0 600 180" 
-                 class="svg-chart" 
-                 [class.has-hovered]="hoveredIndex() !== null"
-                 preserveAspectRatio="none">
-              <defs>
-                <linearGradient id="starsGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.25"/>
-                  <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.00"/>
-                </linearGradient>
-              </defs>
-              <!-- Horizontal Grid lines -->
-              <line x1="0" y1="15" x2="600" y2="15" stroke="rgba(255,255,255,0.03)" stroke-width="1" />
-              <line x1="0" y1="85" x2="600" y2="85" stroke="rgba(255,255,255,0.03)" stroke-width="1" />
-              <line x1="0" y1="155" x2="600" y2="155" stroke="rgba(255,255,255,0.03)" stroke-width="1" />
-              
-              <!-- Stars Area & Line -->
-              <path [attr.d]="starChartPaths().area" fill="url(#starsGrad)" />
-              <path [attr.d]="starChartPaths().line" fill="none" stroke="#8b5cf6" stroke-width="2.5" stroke-linecap="round" />
-              
-              <!-- Interactive Hover Groups -->
-              @for (pt of starChartPaths().points; track pt.date) {
-                <g class="chart-point-group"
-                   [class.active]="hoveredIndex() === $index"
-                   (mouseenter)="hoveredIndex.set($index)"
-                   (mouseleave)="hoveredIndex.set(null)">
-                  <circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="4" fill="#8b5cf6" stroke="#fff" stroke-width="1.5" class="chart-point" />
-                  <text [attr.x]="pt.x" [attr.y]="pt.y - 15" text-anchor="middle" class="chart-value-label stars-label">{{ pt.count }}</text>
-                </g>
-              }
-            </svg>
+          <div class="chart-stage" (mouseleave)="hoveredIndex.set(null)">
+            <div class="chart-y-axis" aria-hidden="true">
+              <span>{{ formatAxisTick(chartModel().maxStars) }}</span>
+              <span>{{ formatAxisTick(chartModel().midStars) }}</span>
+              <span>{{ formatAxisTick(chartModel().minStars) }}</span>
+            </div>
 
-            <!-- Interactive X-Axis Labels -->
-            <div class="chart-x-axis">
-              @for (pt of starChartPaths().points; track pt.date) {
-                @if ($first || $last || $index === Math.floor(starChartPaths().points.length / 2) || hoveredIndex() === $index) {
-                  <span class="axis-label" 
-                        [class.active]="hoveredIndex() === $index" 
-                        [style.left.%]="(pt.x / 600) * 100">
-                    {{ pt.date | date:'MM/dd' }}
-                  </span>
-                }
+            <div class="chart-plot-area">
+              <svg viewBox="0 0 600 180" class="svg-chart" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="starsGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.28"/>
+                    <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.00"/>
+                  </linearGradient>
+                </defs>
+
+                <line x1="0" y1="12" x2="600" y2="12" stroke="rgba(255,255,255,0.06)" stroke-width="1" vector-effect="non-scaling-stroke" />
+                <line x1="0" y1="92" x2="600" y2="92" stroke="rgba(255,255,255,0.05)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" />
+                <line x1="0" y1="172" x2="600" y2="172" stroke="rgba(255,255,255,0.08)" stroke-width="1" vector-effect="non-scaling-stroke" />
+
+                <path [attr.d]="chartModel().area" fill="url(#starsGrad)" />
+                <path [attr.d]="chartModel().line" fill="none" stroke="#8b5cf6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+              </svg>
+
+              @if (activePoint(); as active) {
+                <div class="chart-crosshair" [style.left.%]="active.xPct" aria-hidden="true"></div>
               }
+
+              <div class="chart-markers-layer" aria-hidden="true">
+                @for (pt of chartModel().points; track pt.date; let idx = $index) {
+                  <span class="chart-dot stars-dot-marker"
+                        [class.active]="hoveredIndex() === idx"
+                        [style.left.%]="pt.xPct"
+                        [style.top.%]="pt.yPct"></span>
+                }
+              </div>
+
+              <div class="chart-hitboxes">
+                @for (pt of chartModel().points; track pt.date; let idx = $index) {
+                  <button type="button"
+                          class="chart-hitbox star-hitbox"
+                          [style.left.%]="pt.hitLeftPct"
+                          [style.width.%]="pt.hitWidthPct"
+                          (mouseenter)="hoveredIndex.set(idx)"
+                          (focus)="hoveredIndex.set(idx)"
+                          (blur)="hoveredIndex.set(null)"
+                          [attr.aria-label]="pt.date + ': ' + pt.count + ' cumulative stars (+' + pt.added + ' added)'">
+                  </button>
+                }
+              </div>
+
+              @if (activePoint(); as active) {
+                <div class="chart-tooltip"
+                     [style.left.%]="active.xPct"
+                     [class.align-left]="active.xPct < 24"
+                     [class.align-right]="active.xPct > 76">
+                  <div class="tooltip-title">{{ active.date | date:'MMM d, y' }}</div>
+                  <div class="tooltip-row">
+                    <span><span class="tooltip-dot" style="background:#8b5cf6"></span>Total Stars</span>
+                    <strong>{{ active.count | number }}</strong>
+                  </div>
+                  <div class="tooltip-row">
+                    <span>Added that day</span>
+                    <strong class="added-stars">+{{ active.added | number }}</strong>
+                  </div>
+                </div>
+              }
+
+              <div class="chart-x-axis" aria-hidden="true">
+                @for (pt of chartModel().points; track pt.date; let idx = $index) {
+                  @if (shouldShowAxisLabel(idx, pt.xPct)) {
+                    <span class="axis-label"
+                          [class.edge-left]="$first && hoveredIndex() !== idx"
+                          [class.edge-right]="$last && hoveredIndex() !== idx"
+                          [class.active]="hoveredIndex() === idx"
+                          [style.left.%]="pt.xPct">
+                      {{ pt.date | date:'MM/dd/yy' }}
+                    </span>
+                  }
+                }
+              </div>
             </div>
           </div>
+
           <div class="chart-legend">
             <div class="legend-item"><span class="legend-dot stars-dot"></span> Cumulative Stars</div>
           </div>
         } @else {
           <div class="empty-state-placeholder">
-            <span>Not enough stargazer dates to plot star growth curve.</span>
+            <span class="empty-icon" aria-hidden="true">⭐</span>
+            <span>Not enough stargazer dates to plot a growth curve yet.</span>
           </div>
         }
       </div>
-    </div>
+    </section>
   `,
   styleUrl: './star-chart.scss',
 })
 export class StarChart {
   protected readonly githubService = inject(GithubService);
-  protected readonly Math = Math;
   protected readonly hoveredIndex = signal<number | null>(null);
 
+  protected readonly fetchedCount = computed(() => this.githubService.summary()?.stargazers.length ?? 0);
+  protected readonly isCapped = computed(() => {
+    const summary = this.githubService.summary();
+    const total = summary?.meta?.totalStars ?? this.githubService.selectedRepo()?.starsCount ?? 0;
+    return Boolean(summary?.warnings?.stargazersCapped || total > (summary?.stargazers.length ?? 0));
+  });
+
   protected readonly starGrowthHistory = computed(() => {
-    const rawStargazers = this.githubService.summary()?.stargazers ?? [];
-    // Stargazers are returned newest-first from server; reverse to chronological order
-    const stargazers = [...rawStargazers].reverse();
-    if (stargazers.length === 0) return [];
-    
-    const growth: { date: string; count: number }[] = [];
-    let runningTotal = 0;
-    
-    // Group stargazers by date
+    const summary = this.githubService.summary();
+    const rawStargazers = summary?.stargazers ?? [];
+    if (rawStargazers.length === 0) return [];
+
+    const totalStars = summary?.meta?.totalStars ?? this.githubService.selectedRepo()?.starsCount ?? rawStargazers.length;
+    const baseline = Math.max(0, totalStars - rawStargazers.length);
+
     const dateMap = new Map<string, number>();
-    for (const star of stargazers) {
+    for (const star of rawStargazers) {
       const dateStr = star.starred_at.substring(0, 10);
       dateMap.set(dateStr, (dateMap.get(dateStr) ?? 0) + 1);
     }
-    
+
     const sortedDates = Array.from(dateMap.keys()).sort();
-    for (const d of sortedDates) {
-      runningTotal += dateMap.get(d)!;
-      growth.push({ date: d, count: runningTotal });
-    }
-    
-    return growth;
+    let runningTotal = baseline;
+    return sortedDates.map((date) => {
+      const added = dateMap.get(date)!;
+      runningTotal += added;
+      return { date, count: runningTotal, added };
+    });
   });
 
-  protected readonly starChartPaths = computed(() => {
+  protected readonly chartModel = computed(() => {
     const history = this.starGrowthHistory();
     const N = history.length;
-    if (N < 2) return { line: '', area: '', points: [] as any[] };
-    
+    if (N < 2) {
+      return { line: '', area: '', points: [] as StarPoint[], minStars: 0, midStars: 0, maxStars: 1 };
+    }
+
     const width = 600;
     const height = 180;
-    const bottomY = height;
-    const maxStars = Math.max(...history.map(h => h.count), 1);
-    const dx = width / (N - 1);
-    
-    const points: string[] = [];
-    const pointsList: any[] = [];
-    
+    const topPad = 12;
+    const bottomY = 172;
+    const plotH = bottomY - topPad;
+
+    const minStars = Math.max(0, history[0].count - history[0].added);
+    const maxStars = Math.max(history[N - 1].count, minStars + 1);
+    const spanY = maxStars - minStars;
+
+    const timestamps = history.map((h) => new Date(`${h.date}T00:00:00Z`).getTime());
+    const minT = timestamps[0];
+    const maxT = timestamps[N - 1];
+    const spanT = Math.max(maxT - minT, 1);
+
+    const coords: string[] = [];
+    const xPcts: number[] = [];
+    const ys: number[] = [];
+
     for (let i = 0; i < N; i++) {
-      const h = history[i];
-      const x = i * dx;
-      const y = height - (h.count / maxStars) * 140 - 15;
-      
-      points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
-      pointsList.push({
-        date: h.date,
-        x,
-        y,
-        count: h.count
-      });
+      const x = ((timestamps[i] - minT) / spanT) * width;
+      const y = bottomY - ((history[i].count - minStars) / spanY) * plotH;
+      coords.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      xPcts.push((x / width) * 100);
+      ys.push(y);
     }
-    
-    const line = 'M ' + points.join(' L ');
+
+    const points: StarPoint[] = history.map((h, i) => {
+      const leftBound = i === 0 ? 0 : (xPcts[i - 1] + xPcts[i]) / 2;
+      const rightBound = i === N - 1 ? 100 : (xPcts[i] + xPcts[i + 1]) / 2;
+      return {
+        date: h.date,
+        x: (xPcts[i] / 100) * width,
+        xPct: xPcts[i],
+        y: ys[i],
+        yPct: (ys[i] / height) * 100,
+        count: h.count,
+        added: h.added,
+        hitLeftPct: leftBound,
+        hitWidthPct: Math.max(rightBound - leftBound, 1),
+      };
+    });
+
+    const line = 'M ' + coords.join(' L ');
     const area = `${line} L ${width},${bottomY} L 0,${bottomY} Z`;
-    
-    return { line, area, points: pointsList };
+
+    return {
+      line,
+      area,
+      points,
+      minStars,
+      midStars: Math.round((minStars + maxStars) / 2),
+      maxStars,
+    };
   });
+
+  protected readonly activePoint = computed(() => {
+    const idx = this.hoveredIndex();
+    if (idx === null) return null;
+    return this.chartModel().points[idx] ?? null;
+  });
+
+  protected shouldShowAxisLabel(idx: number, xPct: number): boolean {
+    const hovered = this.hoveredIndex();
+    if (hovered === idx) return true;
+
+    const points = this.chartModel().points;
+    const lastIdx = points.length - 1;
+    const isStatic = idx === 0 || idx === lastIdx;
+    if (!isStatic) return false;
+
+    if (hovered !== null) {
+      const hoveredPct = points[hovered]?.xPct ?? -100;
+      if (Math.abs(hoveredPct - xPct) < 16) return false;
+    }
+    return true;
+  }
+
+  protected formatAxisTick(val: number): string {
+    if (val >= 1000) return `${(val / 1000).toFixed(val >= 10000 ? 0 : 1)}k`;
+    return String(val);
+  }
 }

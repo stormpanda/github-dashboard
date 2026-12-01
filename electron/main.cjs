@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, utilityProcess, shell } = require('electron');
+const { app, BrowserWindow, Menu, utilityProcess, shell, dialog, ipcMain } = require('electron');
 const path = require('node:path');
 const http = require('node:http');
 const net = require('node:net');
@@ -208,6 +208,21 @@ async function startServer() {
   return serverUrl;
 }
 
+function resolveEnvConfigPath() {
+  if (userConfigPath && fs.existsSync(userConfigPath)) {
+    return userConfigPath;
+  }
+  const cwdEnv = path.join(process.cwd(), '.env');
+  if (fs.existsSync(cwdEnv)) {
+    return cwdEnv;
+  }
+  const repoEnv = path.join(__dirname, '../.env');
+  if (fs.existsSync(repoEnv)) {
+    return repoEnv;
+  }
+  return userConfigPath;
+}
+
 /**
  * Create the macOS desktop window
  */
@@ -217,8 +232,9 @@ function createMainWindow(url) {
     height: 860,
     minWidth: 960,
     minHeight: 640,
-    backgroundColor: '#0d1117',
-    title: 'GitHub Dashboard',
+    show: false,
+    backgroundColor: '#060913',
+    title: 'GitPulse — GitHub Analytics Dashboard',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 18, y: 18 },
     webPreferences: {
@@ -227,6 +243,10 @@ function createMainWindow(url) {
       nodeIntegration: false,
       sandbox: false
     }
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
   });
 
   // Native navigation: external links open in system default browser
@@ -284,21 +304,18 @@ function setupMenu() {
           label: 'Open Configuration (.env)...',
           accelerator: 'CmdOrCtrl+,',
           click: () => {
-            if (userConfigPath && fs.existsSync(userConfigPath)) {
-              shell.openPath(userConfigPath);
-            } else {
-              const workspaceEnv = '/Users/maikthomalla/Development/github-dashboard/.env';
-              if (fs.existsSync(workspaceEnv)) {
-                shell.openPath(workspaceEnv);
-              }
+            const configPath = resolveEnvConfigPath();
+            if (configPath && fs.existsSync(configPath)) {
+              shell.openPath(configPath);
             }
           }
         },
         {
           label: 'Show Configuration in Finder',
           click: () => {
-            if (userConfigPath && fs.existsSync(userConfigPath)) {
-              shell.showItemInFolder(userConfigPath);
+            const configPath = resolveEnvConfigPath();
+            if (configPath && fs.existsSync(configPath)) {
+              shell.showItemInFolder(configPath);
             }
           }
         },
@@ -357,11 +374,24 @@ function setupMenu() {
 app.whenReady().then(async () => {
   setupMenu();
 
+  ipcMain.handle('gitpulse:open-config', async () => {
+    const configPath = resolveEnvConfigPath();
+    if (configPath && fs.existsSync(configPath)) {
+      await shell.openPath(configPath);
+      return true;
+    }
+    return false;
+  });
+
   try {
     const url = await startServer();
     createMainWindow(url);
   } catch (err) {
     console.error('Failed to start desktop application:', err);
+    dialog.showErrorBox(
+      'GitPulse Failed to Start',
+      `${err?.message || err}\n\nVerify your build output and .env configuration, then try launching again.`
+    );
     app.quit();
   }
 

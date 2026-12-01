@@ -54,8 +54,9 @@ const angularApp = new AngularNodeAppEngine({
 
 // 1. GET /api/repos - Fetches configured repository lists & metadata
 app.get('/api/repos', async (req, res) => {
+  const forceRefresh = req.query['refresh'] === '1' || req.query['refresh'] === 'true';
   try {
-    const results = await getReposList();
+    const results = await getReposList(forceRefresh);
     return res.json(results);
   } catch (err: any) {
     return res.status(500).json({ error: 'Internal server error fetching repository list', details: err.message });
@@ -65,8 +66,9 @@ app.get('/api/repos', async (req, res) => {
 // 2. GET /api/repos/:owner/:repo/summary - Aggregated stats for the selected repository
 app.get('/api/repos/:owner/:repo/summary', async (req, res) => {
   const { owner, repo } = req.params;
+  const forceRefresh = req.query['refresh'] === '1' || req.query['refresh'] === 'true';
   try {
-    const summary = await getRepoSummary(owner, repo);
+    const summary = await getRepoSummary(owner, repo, forceRefresh);
     return res.json(summary);
   } catch (err: any) {
     return res.status(500).json({ error: 'Failed to fetch repository summary data', details: err.message });

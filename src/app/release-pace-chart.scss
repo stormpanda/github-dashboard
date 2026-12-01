@@ -1,279 +1,54 @@
 @use 'variables' as *;
+@use 'shared' as *;
 
-.data-card {
-  background: $bg-glass;
-  border: 1px solid $border-glass;
-  border-radius: 16px;
-  padding: 24px;
-  backdrop-filter: $blur-glass;
-  -webkit-backdrop-filter: $blur-glass;
-  display: flex;
-  flex-direction: column;
-  min-height: 380px;
-  animation: cardAppear 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
-  box-shadow: $shadow-glass;
-  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+@include data-card(rgba(6, 182, 212, 0.25));
+@include chart-card-styles;
+@include empty-state;
 
-  &:hover {
-    border-color: rgba(6, 182, 212, 0.25);
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
-  }
+.peak-badge {
+  background: rgba(6, 182, 212, 0.12) !important;
+  border-color: rgba(6, 182, 212, 0.3) !important;
+  color: #22d3ee !important;
+  font-weight: 600 !important;
+}
 
-  .card-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 24px;
+.pace-pillar {
+  fill: rgba(6, 182, 212, 0.14);
+  transition: fill 0.2s ease;
+  pointer-events: none;
 
-    .card-title-group {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    h3 {
-      font-size: 16px;
-      font-weight: 600;
-      color: #fff;
-    }
-
-    .card-subtitle {
-      font-size: 12px;
-      color: $text-secondary;
-    }
-
-    .header-badges {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .badge {
-      font-size: 11px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid $border-glass;
-      padding: 3px 8px;
-      border-radius: 6px;
-      color: $text-secondary;
-      font-weight: 500;
-
-      &.peak-badge {
-        background: rgba(6, 182, 212, 0.12);
-        border-color: rgba(6, 182, 212, 0.3);
-        color: #22d3ee;
-        font-weight: 600;
-      }
-    }
+  &.active {
+    fill: rgba(6, 182, 212, 0.36);
   }
 }
 
-.chart-container {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+.pace-dot-marker {
+  background: $accent-cyan;
+  &.active { box-shadow: 0 0 10px rgba($accent-cyan, 0.8); }
 }
 
-.svg-chart-wrap {
-  position: relative;
-  width: 100%;
-  height: 180px;
-  margin-bottom: 16px;
-  padding-bottom: 20px;
+.pace-tooltip {
+  min-width: 175px;
 }
 
-.svg-chart {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-
-  .pace-pillar {
-    fill: rgba(6, 182, 212, 0.12);
-    transition: all 0.25s ease;
-    pointer-events: none;
-
-    &.active {
-      fill: rgba(6, 182, 212, 0.35);
-      filter: drop-shadow(0 0 8px rgba(6, 182, 212, 0.4));
-    }
-  }
-
-  .chart-point-group {
-    cursor: pointer;
-
-    .column-hitbox {
-      cursor: pointer;
-    }
-
-    .chart-point {
-      opacity: 0.6;
-      scale: 0.9;
-      transform-box: fill-box;
-      transform-origin: center;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    .chart-value-label {
-      opacity: 0;
-      font-size: 9.5px;
-      font-weight: 600;
-      stroke: #070a13;
-      stroke-width: 2.5px;
-      paint-order: stroke fill;
-      pointer-events: none;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-
-      &.pace-label {
-        fill: #22d3ee;
-      }
-    }
-
-    &.active {
-      .chart-point {
-        opacity: 1 !important;
-        scale: 1.5 !important;
-        filter: drop-shadow(0 0 6px #06b6d4);
-      }
-
-      .chart-value-label {
-        opacity: 1 !important;
-        font-size: 16px !important;
-        font-weight: 700;
-      }
-    }
-  }
-
-  &:hover {
-    .chart-point-group {
-      .chart-point {
-        opacity: 0.85;
-        scale: 1.1;
-      }
-      .chart-value-label {
-        opacity: 0.75;
-      }
-    }
-  }
-
-  &.has-hovered {
-    .chart-point-group:not(.active) {
-      .chart-point {
-        opacity: 0.25;
-      }
-      .chart-value-label {
-        opacity: 0.3 !important;
-      }
-    }
-  }
+.pace-rate-pill {
+  font-size: 10px;
+  font-weight: 700;
+  color: #22d3ee;
+  background: rgba(6, 182, 212, 0.14);
+  border: 1px solid rgba(6, 182, 212, 0.3);
+  padding: 1px 6px;
+  border-radius: 5px;
 }
 
-.chart-x-axis {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 20px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.05);
-  display: flex;
-
-  .axis-label {
-    position: absolute;
-    top: 6px;
-    transform: translateX(-50%);
-    font-size: 10px;
-    color: $text-muted;
-    font-weight: 500;
-    transition: all 0.2s ease;
-
-    &.active {
-      color: #22d3ee;
-      font-weight: 700;
-      transform: translateX(-50%) scale(1.15);
-    }
-  }
-}
-
-.pace-inspection-bar {
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
-
-  .inspect-row {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    font-size: 12px;
-    color: $text-secondary;
-    flex-wrap: wrap;
-    justify-content: center;
-    animation: fadeIn 0.15s ease-out;
-
-    .inspect-tag {
-      color: #fff;
-    }
-
-    .inspect-rate {
-      color: #22d3ee;
-    }
-
-    .inspect-duration {
-      color: #94a3b8;
-    }
-
-    .inspect-total {
-      color: #cbd5e1;
-    }
-  }
-}
-
-.chart-legend {
-  display: flex;
-  gap: 24px;
-  font-size: 12px;
-  color: $text-secondary;
-  justify-content: center;
-
-  .legend-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 500;
+.legend-dot {
+  &.pace-dot {
+    background: $accent-cyan;
+    box-shadow: 0 0 8px rgba(6, 182, 212, 0.45);
   }
 
-  .legend-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 3px;
-
-    &.pace-dot { 
-      background: #06b6d4; 
-      box-shadow: 0 0 8px rgba(6, 182, 212, 0.5);
-    }
-
-    &.pace-bar-dot {
-      background: rgba(6, 182, 212, 0.35);
-      border: 1px solid rgba(6, 182, 212, 0.6);
-    }
+  &.pace-bar-dot {
+    background: rgba(6, 182, 212, 0.35);
+    border: 1px solid rgba(6, 182, 212, 0.6);
   }
-}
-
-.empty-state-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  text-align: center;
-  color: $text-muted;
-  font-size: 13px;
-  min-height: 180px;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
 }
