@@ -1,5 +1,5 @@
-import { Component, OnInit, inject } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { Component, OnInit, PLATFORM_ID, inject } from '@angular/core';
+import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { GithubService } from './github';
 import { Sidebar } from './sidebar';
 import { KpiCards } from './kpi-cards';
@@ -32,8 +32,12 @@ import { ReleasePaceChart } from './release-pace-chart';
 })
 export class App implements OnInit {
   protected readonly githubService = inject(GithubService);
+  private readonly platformId = inject(PLATFORM_ID);
 
   ngOnInit(): void {
-    this.githubService.loadRepos();
+    // Load live GitHub metrics in the browser so SSR flushes the app shell immediately (<20ms TTFB)
+    if (isPlatformBrowser(this.platformId)) {
+      this.githubService.loadRepos();
+    }
   }
 }

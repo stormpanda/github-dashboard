@@ -1,4 +1,7 @@
-// In-Memory API Caching with Stale-While-Revalidate (SWR)
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+// Persistent + In-Memory API Caching with Stale-While-Revalidate (SWR)
 interface CacheEntry<T> {
   data: T;
   timestamp: number;
@@ -8,10 +11,59 @@ export interface HttpStatusError extends Error {
   status?: number;
 }
 
-const cache: Record<string, CacheEntry<any>> = {};
-const CACHE_FRESH_MS = 10 * 60 * 1000;     // 10 minutes fresh
-const CACHE_MAX_STALE_MS = 60 * 60 * 1000; // 60 minutes stale
+const CACHE_FRESH_MS = 10 * 60 * 1000;            // 10 minutes fresh
+const CACHE_MAX_STALE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days stale-while-revalidate on disk
 const REPO_SEGMENT_REGEX = /^[A-Za-z0-9_.-]+$/;
+
+let cacheLoadedFromDisk = false;
+const cache: Record<string, CacheEntry<any>> = {};
+const inFlight = new Map<string, Promise<any>>();
+
+function getCacheFilePath(): string | null {
+  if (process.env['VITEST'] || process.env['NODE_ENV'] === 'test') {
+    return null;
+  }
+  if (process.env['GITPULSE_CACHE_FILE']) {
+    return process.env['GITPULSE_CACHE_FILE'];
+  }
+  return join(process.cwd(), '.gitpulse-cache.json');
+}
+
+function ensureDiskCacheLoaded(): void {
+  if (cacheLoadedFromDisk) return;
+  cacheLoadedFromDisk = true;
+
+  const filePath = getCacheFilePath();
+  if (!filePath || !existsSync(filePath)) return;
+
+  try {
+    const raw = readFileSync(filePath, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      const now = Date.now();
+      for (const [key, entry] of Object.entries(parsed)) {
+        const typed = entry as CacheEntry<any>;
+        if (typed && typeof typed.timestamp === 'number' && now - typed.timestamp < CACHE_MAX_STALE_MS) {
+          cache[key] = typed;
+        }
+      }
+    }
+  } catch (err: any) {
+    console.warn(`Could not read disk cache from ${filePath}:`, err?.message || err);
+  }
+}
+
+function persistDiskCache(): void {
+  const filePath = getCacheFilePath();
+  if (!filePath) return;
+
+  try {
+    mkdirSync(dirname(filePath), { recursive: true });
+    writeFileSync(filePath, JSON.stringify(cache), 'utf-8');
+  } catch (err: any) {
+    console.warn(`Could not persist disk cache to ${filePath}:`, err?.message || err);
+  }
+}
 
 export function isValidRepoSlug(slug: string): boolean {
   const parts = slug.split('/');
@@ -19,11 +71,33 @@ export function isValidRepoSlug(slug: string): boolean {
   return REPO_SEGMENT_REGEX.test(parts[0]) && REPO_SEGMENT_REGEX.test(parts[1]);
 }
 
+function runDedupedFetch<T>(cacheKey: string, fetcher: () => Promise<T>): Promise<T> {
+  const existing = inFlight.get(cacheKey);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+
+  const promise = fetcher()
+    .then((newData) => {
+      cache[cacheKey] = { data: newData, timestamp: Date.now() };
+      persistDiskCache();
+      return newData;
+    })
+    .finally(() => {
+      inFlight.delete(cacheKey);
+    });
+
+  inFlight.set(cacheKey, promise);
+  return promise;
+}
+
 export async function getOrFetchCachedData<T>(
   cacheKey: string,
   fetcher: () => Promise<T>,
   forceRefresh = false
 ): Promise<T> {
+  ensureDiskCacheLoaded();
+
   const now = Date.now();
   const cached = cache[cacheKey];
 
@@ -33,25 +107,19 @@ export async function getOrFetchCachedData<T>(
       // Fresh cache hit
       return cached.data;
     } else if (age < CACHE_MAX_STALE_MS) {
-      // Stale cache hit - return immediately, revalidate in background
-      fetcher()
-        .then((newData) => {
-          cache[cacheKey] = { data: newData, timestamp: Date.now() };
-        })
-        .catch((err) => {
-          console.error(`Background revalidation failed for ${cacheKey}:`, err?.message || err);
-        });
+      // Stale cache hit - return immediately, revalidate in background (deduplicated)
+      runDedupedFetch(cacheKey, fetcher).catch((err) => {
+        console.error(`Background revalidation failed for ${cacheKey}:`, err?.message || err);
+      });
       return cached.data;
     }
   }
 
   // Cache miss, hard expiration, or explicit user refresh
-  const newData = await fetcher();
-  cache[cacheKey] = { data: newData, timestamp: Date.now() };
-  return newData;
+  return runDedupedFetch(cacheKey, fetcher);
 }
 
-// Token resolution helper: reads directly from process.env.GITHUB_TOKEN
+// Token resolution helper: reads directly from process.env['GITHUB_TOKEN']
 export function getGitHubToken(): string | null {
   const token = process.env['GITHUB_TOKEN']?.trim();
   if (!token) {
@@ -134,15 +202,28 @@ function describeTrafficFailure(results: PromiseSettledResult<any>[]): string | 
   return 'Some GitHub traffic endpoints could not be reached. Displayed traffic metrics may be incomplete.';
 }
 
+function getConfiguredRepos(): string[] {
+  const rawRepos = process.env['GITHUB_REPOS'] || '';
+  return rawRepos
+    .split(',')
+    .map((r) => r.trim())
+    .filter(Boolean);
+}
+
+function assertAllowedRepo(owner: string, repo: string): string {
+  const repoStr = `${owner}/${repo}`;
+  const allowedRepos = getConfiguredRepos();
+  if (!isValidRepoSlug(repoStr) || !allowedRepos.includes(repoStr)) {
+    throw new Error(`Access to repository ${repoStr} is not allowed.`);
+  }
+  return repoStr;
+}
+
 /**
  * Fetch configured repository list & metadata
  */
 export async function getReposList(forceRefresh = false): Promise<any[]> {
-  const rawRepos = process.env['GITHUB_REPOS'] || '';
-  const repos = rawRepos
-    .split(',')
-    .map((r) => r.trim())
-    .filter(Boolean);
+  const repos = getConfiguredRepos();
 
   if (repos.length === 0) {
     throw new Error('No repositories configured in GITHUB_REPOS.');
@@ -255,31 +336,173 @@ export async function getReposList(forceRefresh = false): Promise<any[]> {
 }
 
 /**
- * Fetch aggregated stats summary for a repository
+ * Fast core repository summary: traffic, releases, and lightweight stargazer dates
+ * (defers expensive nested follower/repo connections for 200 users to getRepoCommunity)
  */
 export async function getRepoSummary(owner: string, repo: string, forceRefresh = false): Promise<any> {
-  const repoStr = `${owner}/${repo}`;
-  const rawRepos = process.env['GITHUB_REPOS'] || '';
-  const allowedRepos = rawRepos
-    .split(',')
-    .map((r) => r.trim())
-    .filter(Boolean);
-
-  if (!isValidRepoSlug(repoStr) || !allowedRepos.includes(repoStr)) {
-    throw new Error(`Access to repository ${repoStr} is not allowed.`);
-  }
-
-  const cacheKey = `summary_${owner}_${repo}`;
+  const repoStr = assertAllowedRepo(owner, repo);
+  const cacheKey = `summary_core_${owner}_${repo}`;
   const hasToken = Boolean(getGitHubToken());
 
   return getOrFetchCachedData(
     cacheKey,
     async () => {
-      const graphqlQuery = `
+      const coreGraphqlQuery = `
         query($owner: String!, $name: String!) {
           repository(owner: $owner, name: $name) {
             stargazerCount
             forkCount
+            stargazers(first: 100, orderBy: {field: STARRED_AT, direction: DESC}) {
+              totalCount
+              edges {
+                starredAt
+                node {
+                  login
+                  avatarUrl
+                  url
+                }
+              }
+            }
+            releases(first: 25, orderBy: {field: CREATED_AT, direction: DESC}) {
+              totalCount
+              nodes {
+                id
+                url
+                tagName
+                name
+                isDraft
+                isPrerelease
+                createdAt
+                publishedAt
+                releaseAssets(first: 20) {
+                  nodes {
+                    name
+                    downloadCount
+                    size
+                    downloadUrl
+                  }
+                }
+              }
+            }
+          }
+        }
+      `;
+
+      const [viewsData, clonesData, referrersData, pathsData, gqlData] = await Promise.allSettled([
+        fetchGitHubApi(`repos/${repoStr}/traffic/views`),
+        fetchGitHubApi(`repos/${repoStr}/traffic/clones`),
+        fetchGitHubApi(`repos/${repoStr}/traffic/popular/referrers`),
+        fetchGitHubApi(`repos/${repoStr}/traffic/popular/paths`),
+        fetchGitHubGraphql(coreGraphqlQuery, { owner, name: repo }),
+      ]);
+
+      let stargazers: any[] = [];
+      let releases: any[] = [];
+      let totalStars = 0;
+      let totalForks = 0;
+      let totalReleases = 0;
+      let graphqlWarning: string | undefined;
+
+      if (gqlData.status === 'rejected') {
+        graphqlWarning = gqlData.reason?.message || 'Failed to fetch releases and stargazers from GitHub GraphQL API.';
+      } else if (gqlData.value?.errors?.length && !gqlData.value?.data?.repository) {
+        graphqlWarning = gqlData.value.errors[0]?.message || 'GitHub GraphQL API returned an error.';
+      }
+
+      if (gqlData.status === 'fulfilled' && gqlData.value?.data?.repository) {
+        const repoData = gqlData.value.data.repository;
+        totalStars = repoData.stargazers?.totalCount ?? repoData.stargazerCount ?? 0;
+        totalForks = repoData.forkCount ?? 0;
+        totalReleases = repoData.releases?.totalCount ?? 0;
+
+        if (repoData.stargazers && Array.isArray(repoData.stargazers.edges)) {
+          stargazers = repoData.stargazers.edges.map((edge: any) => ({
+            starred_at: edge.starredAt,
+            user: {
+              login: edge.node.login,
+              avatar_url: edge.node.avatarUrl,
+              html_url: edge.node.url,
+              hasDetailedStats: false,
+            },
+          }));
+        }
+
+        if (repoData.releases && Array.isArray(repoData.releases.nodes)) {
+          releases = repoData.releases.nodes
+            .filter((node: any) => !node.isDraft)
+            .map((node: any) => ({
+              id: node.id,
+              url: node.url,
+              html_url: node.url,
+              tag_name: node.tagName,
+              name: node.name || node.tagName,
+              is_prerelease: Boolean(node.isPrerelease),
+              created_at: node.createdAt,
+              published_at: node.publishedAt || node.createdAt,
+              assets: Array.isArray(node.releaseAssets?.nodes)
+                ? node.releaseAssets.nodes.map((asset: any) => ({
+                    name: asset.name,
+                    download_count: asset.downloadCount ?? 0,
+                    size: asset.size ?? 0,
+                    browser_download_url: asset.downloadUrl ?? '',
+                  }))
+                : [],
+            }));
+        }
+      }
+
+      // If detailed community profiles are already warm in cache, hydrate immediately
+      const cachedCommunity = cache[`community_${owner}_${repo}`]?.data;
+      const hydratedStargazers = Array.isArray(cachedCommunity?.stargazers) && cachedCommunity.stargazers.length > 0
+        ? cachedCommunity.stargazers
+        : stargazers;
+      const hydratedForks = Array.isArray(cachedCommunity?.forks) ? cachedCommunity.forks : [];
+
+      const trafficWarning = describeTrafficFailure([viewsData, clonesData, referrersData, pathsData]);
+
+      return {
+        views: viewsData.status === 'fulfilled' ? viewsData.value : { count: 0, uniques: 0, views: [] },
+        clones: clonesData.status === 'fulfilled' ? clonesData.value : { count: 0, uniques: 0, clones: [] },
+        referrers: referrersData.status === 'fulfilled' ? referrersData.value : [],
+        paths: pathsData.status === 'fulfilled' ? pathsData.value : [],
+        releases,
+        stargazers: hydratedStargazers,
+        forks: hydratedForks,
+        fetchedAt: Date.now(),
+        warnings: {
+          ...(trafficWarning ? { traffic: trafficWarning } : {}),
+          ...(graphqlWarning ? { graphql: graphqlWarning } : {}),
+          stargazersCapped: totalStars > stargazers.length,
+          releasesCapped: totalReleases > releases.length,
+        },
+        meta: {
+          totalStars,
+          totalForks,
+          totalReleases,
+          fetchedReleasesCount: releases.length,
+          fetchedStargazersCount: stargazers.length,
+          hasToken,
+          communityLoaded: Boolean(cachedCommunity),
+        },
+      };
+    },
+    forceRefresh
+  );
+}
+
+/**
+ * Deferred community profiles (detailed follower/repo counts for stargazers and forks)
+ */
+export async function getRepoCommunity(owner: string, repo: string, forceRefresh = false): Promise<any> {
+  assertAllowedRepo(owner, repo);
+  const cacheKey = `community_${owner}_${repo}`;
+
+  return getOrFetchCachedData(
+    cacheKey,
+    async () => {
+      const communityQuery = `
+        query($owner: String!, $name: String!) {
+          repository(owner: $owner, name: $name) {
             stargazers(first: 100, orderBy: {field: STARRED_AT, direction: DESC}) {
               totalCount
               edges {
@@ -320,61 +543,20 @@ export async function getRepoSummary(owner: string, repo: string, forceRefresh =
                 }
               }
             }
-            releases(first: 25, orderBy: {field: CREATED_AT, direction: DESC}) {
-              totalCount
-              nodes {
-                id
-                url
-                tagName
-                name
-                isDraft
-                isPrerelease
-                createdAt
-                publishedAt
-                releaseAssets(first: 20) {
-                  nodes {
-                    name
-                    downloadCount
-                    size
-                    downloadUrl
-                  }
-                }
-              }
-            }
           }
         }
       `;
 
-      const [viewsData, clonesData, referrersData, pathsData, gqlData] = await Promise.allSettled([
-        fetchGitHubApi(`repos/${repoStr}/traffic/views`),
-        fetchGitHubApi(`repos/${repoStr}/traffic/clones`),
-        fetchGitHubApi(`repos/${repoStr}/traffic/popular/referrers`),
-        fetchGitHubApi(`repos/${repoStr}/traffic/popular/paths`),
-        fetchGitHubGraphql(graphqlQuery, { owner, name: repo }),
-      ]);
+      const gqlResult = await fetchGitHubGraphql(communityQuery, { owner, name: repo });
+      const repoData = gqlResult?.data?.repository;
 
-      let stargazers: any[] = [];
-      let forks: any[] = [];
-      let releases: any[] = [];
-      let totalStars = 0;
-      let totalForks = 0;
-      let totalReleases = 0;
-      let graphqlWarning: string | undefined;
-
-      if (gqlData.status === 'rejected') {
-        graphqlWarning = gqlData.reason?.message || 'Failed to fetch releases, stargazers, and forks from GitHub GraphQL API.';
-      } else if (gqlData.value?.errors?.length && !gqlData.value?.data?.repository) {
-        graphqlWarning = gqlData.value.errors[0]?.message || 'GitHub GraphQL API returned an error.';
+      if (!repoData) {
+        const message = gqlResult?.errors?.[0]?.message || 'Failed to load community profiles from GitHub GraphQL API.';
+        throw new Error(message);
       }
 
-      if (gqlData.status === 'fulfilled' && gqlData.value?.data?.repository) {
-        const repoData = gqlData.value.data.repository;
-        totalStars = repoData.stargazers?.totalCount ?? repoData.stargazerCount ?? 0;
-        totalForks = repoData.forks?.totalCount ?? repoData.forkCount ?? 0;
-        totalReleases = repoData.releases?.totalCount ?? 0;
-
-        if (repoData.stargazers && Array.isArray(repoData.stargazers.edges)) {
-          stargazers = repoData.stargazers.edges.map((edge: any) => ({
+      const stargazers = Array.isArray(repoData.stargazers?.edges)
+        ? repoData.stargazers.edges.map((edge: any) => ({
             starred_at: edge.starredAt,
             user: {
               login: edge.node.login,
@@ -384,11 +566,11 @@ export async function getRepoSummary(owner: string, repo: string, forceRefresh =
               public_repos: edge.node.repositories?.totalCount ?? 0,
               hasDetailedStats: true,
             },
-          }));
-        }
+          }))
+        : [];
 
-        if (repoData.forks && Array.isArray(repoData.forks.nodes)) {
-          forks = repoData.forks.nodes.map((node: any) => ({
+      const forks = Array.isArray(repoData.forks?.nodes)
+        ? repoData.forks.nodes.map((node: any) => ({
             id: node.id,
             name: node.name,
             full_name: node.nameWithOwner,
@@ -402,60 +584,37 @@ export async function getRepoSummary(owner: string, repo: string, forceRefresh =
               public_repos: node.owner?.repositories?.totalCount ?? 0,
               hasDetailedStats: true,
             },
-          }));
-        }
-
-        if (repoData.releases && Array.isArray(repoData.releases.nodes)) {
-          releases = repoData.releases.nodes
-            .filter((node: any) => !node.isDraft)
-            .map((node: any) => ({
-              id: node.id,
-              url: node.url,
-              html_url: node.url,
-              tag_name: node.tagName,
-              name: node.name || node.tagName,
-              is_prerelease: Boolean(node.isPrerelease),
-              created_at: node.createdAt,
-              published_at: node.publishedAt || node.createdAt,
-              assets: Array.isArray(node.releaseAssets?.nodes)
-                ? node.releaseAssets.nodes.map((asset: any) => ({
-                    name: asset.name,
-                    download_count: asset.downloadCount ?? 0,
-                    size: asset.size ?? 0,
-                    browser_download_url: asset.downloadUrl ?? '',
-                  }))
-                : [],
-            }));
-        }
-      }
-
-      const trafficWarning = describeTrafficFailure([viewsData, clonesData, referrersData, pathsData]);
+          }))
+        : [];
 
       return {
-        views: viewsData.status === 'fulfilled' ? viewsData.value : { count: 0, uniques: 0, views: [] },
-        clones: clonesData.status === 'fulfilled' ? clonesData.value : { count: 0, uniques: 0, clones: [] },
-        referrers: referrersData.status === 'fulfilled' ? referrersData.value : [],
-        paths: pathsData.status === 'fulfilled' ? pathsData.value : [],
-        releases,
         stargazers,
         forks,
+        totalStars: repoData.stargazers?.totalCount ?? stargazers.length,
+        totalForks: repoData.forks?.totalCount ?? forks.length,
         fetchedAt: Date.now(),
-        warnings: {
-          ...(trafficWarning ? { traffic: trafficWarning } : {}),
-          ...(graphqlWarning ? { graphql: graphqlWarning } : {}),
-          stargazersCapped: totalStars > stargazers.length,
-          releasesCapped: totalReleases > releases.length,
-        },
-        meta: {
-          totalStars,
-          totalForks,
-          totalReleases,
-          fetchedReleasesCount: releases.length,
-          fetchedStargazersCount: stargazers.length,
-          hasToken,
-        },
       };
     },
     forceRefresh
   );
+}
+
+/**
+ * Non-blocking server boot pre-warmer: primes repos list + first repo summary in the background
+ */
+export function warmInitialCache(): void {
+  const repos = getConfiguredRepos();
+  if (repos.length === 0) return;
+
+  getReposList(false).catch(() => {
+    // Warm-up failure is non-fatal
+  });
+
+  const first = repos.find((slug) => isValidRepoSlug(slug));
+  if (first) {
+    const [owner, name] = first.split('/');
+    getRepoSummary(owner, name, false).catch(() => {
+      // Warm-up failure is non-fatal
+    });
+  }
 }

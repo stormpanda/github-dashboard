@@ -4,15 +4,16 @@ import { HttpBackend, HttpRequest, HttpEvent, HttpResponse, HttpErrorResponse, F
 import { Observable, from, map, catchError, throwError } from 'rxjs';
 import { appConfig } from './app.config';
 import { serverRoutes } from './app.routes.server';
-import { getReposList, getRepoSummary } from '../server-api.js';
+import { getReposList, getRepoSummary, getRepoCommunity } from '../server-api.js';
 
 export interface ServerApiClient {
   getReposList: (forceRefresh?: boolean) => Promise<any[]>;
   getRepoSummary: (owner: string, repo: string, forceRefresh?: boolean) => Promise<any>;
+  getRepoCommunity?: (owner: string, repo: string, forceRefresh?: boolean) => Promise<any>;
 }
 
 export const SERVER_API_CLIENT = new InjectionToken<ServerApiClient>('SERVER_API_CLIENT', {
-  factory: () => ({ getReposList, getRepoSummary }),
+  factory: () => ({ getReposList, getRepoSummary, getRepoCommunity }),
 });
 
 @Injectable()
@@ -43,10 +44,30 @@ export class ServerHttpBackend implements HttpBackend {
           )
         );
       }
-      const match = pathname.match(/^\/api\/repos\/([^\/]+)\/([^\/]+)\/summary$/);
-      if (match) {
-        const [, owner, repo] = match;
+
+      const summaryMatch = pathname.match(/^\/api\/repos\/([^\/]+)\/([^\/]+)\/summary$/);
+      if (summaryMatch) {
+        const [, owner, repo] = summaryMatch;
         return from(this.apiClient.getRepoSummary(owner, repo, forceRefresh)).pipe(
+          map((data) => new HttpResponse({ status: 200, statusText: 'OK', body: data, url: req.url })),
+          catchError((err) =>
+            throwError(
+              () =>
+                new HttpErrorResponse({
+                  status: 500,
+                  statusText: 'Internal Server Error',
+                  error: err?.message || err,
+                  url: req.url,
+                })
+            )
+          )
+        );
+      }
+
+      const communityMatch = pathname.match(/^\/api\/repos\/([^\/]+)\/([^\/]+)\/community$/);
+      if (communityMatch && this.apiClient.getRepoCommunity) {
+        const [, owner, repo] = communityMatch;
+        return from(this.apiClient.getRepoCommunity(owner, repo, forceRefresh)).pipe(
           map((data) => new HttpResponse({ status: 200, statusText: 'OK', body: data, url: req.url })),
           catchError((err) =>
             throwError(

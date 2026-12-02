@@ -111,6 +111,7 @@ export interface RepoSummaryMeta {
   fetchedReleasesCount: number;
   fetchedStargazersCount: number;
   hasToken: boolean;
+  communityLoaded?: boolean;
 }
 
 export interface RepoSummary {
@@ -124,6 +125,14 @@ export interface RepoSummary {
   fetchedAt: number;
   warnings?: RepoSummaryWarnings;
   meta?: RepoSummaryMeta;
+}
+
+export interface RepoCommunity {
+  stargazers: Stargazer[];
+  forks: Fork[];
+  totalStars: number;
+  totalForks: number;
+  fetchedAt: number;
 }
 
 interface DesktopAppBridge {
@@ -149,10 +158,13 @@ export class GithubService {
 
   private reposSub: Subscription | null = null;
   private summarySub: Subscription | null = null;
+  private communitySub: Subscription | null = null;
   private syncedTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeSummaryRequestKey: string | null = null;
 
   // Active dashboard state signals
   readonly repos = signal<Repository[]>([]);
+  readonly initialized = signal<boolean>(false);
   readonly loading = signal<boolean>(false);
   readonly error = signal<string | null>(null);
 
@@ -160,6 +172,7 @@ export class GithubService {
   readonly summary = signal<RepoSummary | null>(null);
   readonly summaryRepoKey = signal<string | null>(null);
   readonly loadingSummary = signal<boolean>(false);
+  readonly loadingCommunity = signal<boolean>(false);
   readonly summaryError = signal<string | null>(null);
   readonly justSynced = signal<boolean>(false);
 
@@ -189,7 +202,7 @@ export class GithubService {
   });
 
   readonly connectionState = computed<'connecting' | 'connected' | 'degraded' | 'error'>(() => {
-    if (this.loading() && this.repos().length === 0) return 'connecting';
+    if (!this.initialized() || (this.loading() && this.repos().length === 0)) return 'connecting';
     if (this.error() || this.summaryError()) return 'error';
     const warnings = this.summary()?.warnings;
     const hasToken = this.summary()?.meta?.hasToken;
@@ -214,12 +227,21 @@ export class GithubService {
   });
 
   /**
-   * Load the list of configured repositories from the server .env
+   * Load the list of configured repositories from the server .env.
+   * When ?repo=owner/name is already in the URL, starts fetching its summary in parallel.
    */
   loadRepos(forceRefresh = false): void {
     this.reposSub?.unsubscribe();
     this.loading.set(true);
     this.error.set(null);
+
+    const requestedSlug = this.readRepoFromUrl();
+    if (!forceRefresh && !this.selectedRepo() && requestedSlug && requestedSlug.includes('/')) {
+      const [reqOwner, reqName] = requestedSlug.split('/');
+      if (reqOwner && reqName) {
+        this.fetchSummaryByParts(reqOwner, reqName, requestedSlug, false);
+      }
+    }
 
     const url = forceRefresh ? '/api/repos?refresh=1' : '/api/repos';
 
@@ -228,13 +250,13 @@ export class GithubService {
       .pipe(
         tap((data) => {
           this.repos.set(data);
+          this.initialized.set(true);
           if (data.length === 0) {
             return;
           }
 
           const current = this.selectedRepo();
           if (current) {
-            // Update selectedRepo metadata in-place without re-fetching summary
             const updated = data.find((r) => r.fullName === current.fullName);
             if (updated) {
               this.selectedRepo.set(updated);
@@ -242,8 +264,6 @@ export class GithubService {
             }
           }
 
-          // Check URL ?repo=owner/name before defaulting to the first configured repository
-          const requestedSlug = this.readRepoFromUrl();
           const initialRepo =
             (requestedSlug ? data.find((r) => r.fullName.toLowerCase() === requestedSlug.toLowerCase()) : null) ??
             data[0];
@@ -251,6 +271,7 @@ export class GithubService {
         }),
         catchError((err) => {
           console.error('Failed to load repositories:', err);
+          this.initialized.set(true);
           const errMsg =
             err.error?.details ||
             err.error?.error ||
@@ -264,16 +285,33 @@ export class GithubService {
   }
 
   /**
-   * Fetch the summary metrics for a given owner and repository name
+   * Fetch the fast core summary metrics for a given owner and repository name
    */
   getRepoSummary(owner: string, name: string, forceRefresh = false): Observable<RepoSummary> {
     const query = forceRefresh ? '?refresh=1' : '';
-    return this.http.get<RepoSummary>(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/summary${query}`).pipe(
-      catchError((err) => {
-        console.error(`Failed to load summary for ${owner}/${name}:`, err);
-        return throwError(() => err);
-      })
-    );
+    return this.http
+      .get<RepoSummary>(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/summary${query}`)
+      .pipe(
+        catchError((err) => {
+          console.error(`Failed to load summary for ${owner}/${name}:`, err);
+          return throwError(() => err);
+        })
+      );
+  }
+
+  /**
+   * Fetch deferred community profiles (detailed stargazer followers/repos & forks)
+   */
+  getRepoCommunity(owner: string, name: string, forceRefresh = false): Observable<RepoCommunity> {
+    const query = forceRefresh ? '?refresh=1' : '';
+    return this.http
+      .get<RepoCommunity>(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/community${query}`)
+      .pipe(
+        catchError((err) => {
+          console.error(`Failed to load community profiles for ${owner}/${name}:`, err);
+          return throwError(() => err);
+        })
+      );
   }
 
   /**
@@ -281,10 +319,31 @@ export class GithubService {
    */
   selectRepo(repo: Repository): void {
     const isSameRepo = this.selectedRepo()?.fullName === repo.fullName;
+    const alreadyLoadedForRepo = this.summaryRepoKey() === repo.fullName && this.summary() !== null;
+    const alreadyInFlightForRepo =
+      this.loadingSummary() && this.activeSummaryRequestKey?.toLowerCase() === repo.fullName.toLowerCase();
+
     this.selectedRepo.set(repo);
     this.sidebarOpen.set(false);
     this.persistRepoInUrl(repo.fullName);
     this.title.setTitle(`${repo.fullName} · GitPulse`);
+
+    if (repo.error) {
+      this.summarySub?.unsubscribe();
+      this.communitySub?.unsubscribe();
+      this.activeSummaryRequestKey = null;
+      this.loadingSummary.set(false);
+      this.loadingCommunity.set(false);
+      this.summary.set(null);
+      this.summaryRepoKey.set(null);
+      this.summaryError.set(repo.description || `Unable to load metadata for ${repo.fullName}.`);
+      return;
+    }
+
+    // If our speculative parallel URL fetch is already running or completed for this repo, reuse it!
+    if (alreadyLoadedForRepo || alreadyInFlightForRepo) {
+      return;
+    }
 
     if (!isSameRepo) {
       // Clear previous repo's data immediately so stale metrics never show under the new header
@@ -293,25 +352,18 @@ export class GithubService {
       this.summaryError.set(null);
     }
 
-    if (repo.error) {
-      this.summarySub?.unsubscribe();
-      this.loadingSummary.set(false);
-      this.summaryError.set(repo.description || `Unable to load metadata for ${repo.fullName}.`);
-      return;
-    }
-
-    this.fetchSummary(repo, false);
+    this.fetchSummaryByParts(repo.owner, repo.name, repo.fullName, false);
   }
 
   /**
-   * Force-refresh metrics and sidebar metadata for the currently selected repository
+   * Force-refresh metrics, community profiles, and sidebar metadata for the currently selected repository
    */
   refreshActive(): void {
     const active = this.selectedRepo();
     if (!active) return;
 
     this.refreshReposSilently();
-    this.fetchSummary(active, true);
+    this.fetchSummaryByParts(active.owner, active.name, active.fullName, true);
   }
 
   /**
@@ -355,40 +407,94 @@ export class GithubService {
   }
 
   /**
-   * Fetch the summary metrics for a given repository, cancelling any in-flight request
+   * Fetch core summary metrics, cancelling any in-flight request, then stream community enrichment
    */
-  private fetchSummary(repo: Repository, forceRefresh: boolean): void {
+  private fetchSummaryByParts(owner: string, name: string, fullName: string, forceRefresh: boolean): void {
     this.summarySub?.unsubscribe();
+    this.communitySub?.unsubscribe();
+    this.activeSummaryRequestKey = fullName;
     this.loadingSummary.set(true);
+    this.loadingCommunity.set(false);
     this.summaryError.set(null);
 
-    const requestedFullName = repo.fullName;
-
-    this.summarySub = this.getRepoSummary(repo.owner, repo.name, forceRefresh).subscribe({
+    this.summarySub = this.getRepoSummary(owner, name, forceRefresh).subscribe({
       next: (data) => {
-        // Ignore out-of-date responses if selection changed mid-flight
-        if (this.selectedRepo()?.fullName !== requestedFullName) {
+        const selected = this.selectedRepo();
+        if (selected && selected.fullName.toLowerCase() !== fullName.toLowerCase()) {
           return;
         }
+        const canonicalKey = selected?.fullName ?? fullName;
         this.summary.set(data);
-        this.summaryRepoKey.set(requestedFullName);
+        this.summaryRepoKey.set(canonicalKey);
         this.loadingSummary.set(false);
+        this.activeSummaryRequestKey = null;
 
         if (forceRefresh) {
           this.triggerSyncedConfirmation();
         }
+
+        // Load detailed stargazer follower stats & forks lazily so core dashboard renders fast
+        if (forceRefresh || !data.meta?.communityLoaded) {
+          this.fetchCommunity(owner, name, canonicalKey, forceRefresh);
+        }
       },
       error: (err) => {
-        if (this.selectedRepo()?.fullName !== requestedFullName) {
+        const selected = this.selectedRepo();
+        if (selected && selected.fullName.toLowerCase() !== fullName.toLowerCase()) {
           return;
         }
         console.error('Error fetching repository summary:', err);
+        this.activeSummaryRequestKey = null;
+        // Don't surface a speculative URL prefetch error before repo list resolves
+        if (!selected) {
+          this.loadingSummary.set(false);
+          return;
+        }
         const errMsg =
           err.error?.details ||
           err.error?.error ||
           'Failed to retrieve repository metrics. Check your network connection and GITHUB_TOKEN in .env.';
         this.summaryError.set(errMsg);
         this.loadingSummary.set(false);
+      },
+    });
+  }
+
+  private fetchCommunity(owner: string, name: string, fullName: string, forceRefresh: boolean): void {
+    this.communitySub?.unsubscribe();
+    this.loadingCommunity.set(true);
+
+    this.communitySub = this.getRepoCommunity(owner, name, forceRefresh).subscribe({
+      next: (community) => {
+        if (this.summaryRepoKey()?.toLowerCase() !== fullName.toLowerCase()) {
+          return;
+        }
+        this.summary.update((current) => {
+          if (!current) return current;
+          const nextStargazers = Array.isArray(community?.stargazers) && community.stargazers.length > 0
+            ? community.stargazers
+            : current.stargazers;
+          const nextForks = Array.isArray(community?.forks) ? community.forks : current.forks;
+          return {
+            ...current,
+            stargazers: nextStargazers,
+            forks: nextForks,
+            meta: current.meta
+              ? {
+                  ...current.meta,
+                  totalStars: community?.totalStars || current.meta.totalStars,
+                  totalForks: community?.totalForks ?? current.meta.totalForks,
+                  communityLoaded: true,
+                }
+              : undefined,
+          };
+        });
+        this.loadingCommunity.set(false);
+      },
+      error: () => {
+        if (this.summaryRepoKey()?.toLowerCase() === fullName.toLowerCase()) {
+          this.loadingCommunity.set(false);
+        }
       },
     });
   }

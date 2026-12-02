@@ -13,6 +13,13 @@ describe('ServerHttpBackend', () => {
     releases: [],
     views: { count: 10, uniques: 5, views: [] },
   });
+  const getRepoCommunityMock = vi.fn().mockResolvedValue({
+    stargazers: [],
+    forks: [],
+    totalStars: 10,
+    totalForks: 2,
+    fetchedAt: Date.now(),
+  });
 
   const injector = Injector.create({
     providers: [
@@ -21,6 +28,7 @@ describe('ServerHttpBackend', () => {
         useValue: {
           getReposList: getReposListMock,
           getRepoSummary: getRepoSummaryMock,
+          getRepoCommunity: getRepoCommunityMock,
         },
       },
     ],
@@ -29,6 +37,7 @@ describe('ServerHttpBackend', () => {
   beforeEach(() => {
     getReposListMock.mockClear();
     getRepoSummaryMock.mockClear();
+    getRepoCommunityMock.mockClear();
   });
 
   it('should intercept /api/repos and return an HttpResponse with status 200', async () => {
@@ -73,5 +82,14 @@ describe('ServerHttpBackend', () => {
 
     await firstValueFrom(backend.handle(req));
     expect(getRepoSummaryMock).toHaveBeenCalledWith('stormpanda', 'megingiard', true);
+  });
+
+  it('should intercept /api/repos/:owner/:repo/community and forward refresh flag', async () => {
+    const backend = runInInjectionContext(injector, () => new ServerHttpBackend());
+    const req = new HttpRequest('GET', '/api/repos/stormpanda/megingiard/community?refresh=1');
+
+    const event = await firstValueFrom(backend.handle(req));
+    expect(event).toBeInstanceOf(HttpResponse);
+    expect(getRepoCommunityMock).toHaveBeenCalledWith('stormpanda', 'megingiard', true);
   });
 });

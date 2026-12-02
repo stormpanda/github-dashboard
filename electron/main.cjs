@@ -178,6 +178,7 @@ async function startServer() {
   env.PORT = String(port);
   env.pm_id = '1';
   env.NODE_ENV = 'production';
+  env.GITPULSE_CACHE_FILE = path.join(app.getPath('userData'), 'cache.json');
 
   console.log(`Starting embedded server from ${serverScript} on port ${port}...`);
 
@@ -203,7 +204,7 @@ async function startServer() {
   });
 
   serverUrl = `http://127.0.0.1:${port}`;
-  await waitForServer(serverUrl);
+  await waitForServer(`${serverUrl}/api/health`);
   console.log(`Server is ready at ${serverUrl}`);
   return serverUrl;
 }

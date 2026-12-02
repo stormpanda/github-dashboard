@@ -43,13 +43,18 @@ for (const envCandidate of envCandidates) {
   }
 }
 
-import { getReposList, getRepoSummary } from './server-api.js';
+import { getReposList, getRepoSummary, getRepoCommunity, warmInitialCache } from './server-api.js';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
 const app = express();
 const angularApp = new AngularNodeAppEngine({
   allowedHosts: ['*']
+});
+
+// 0. GET /api/health - Instant readiness probe (used by Electron waitForServer)
+app.get('/api/health', (_req, res) => {
+  return res.json({ ok: true });
 });
 
 // 1. GET /api/repos - Fetches configured repository lists & metadata
@@ -63,7 +68,7 @@ app.get('/api/repos', async (req, res) => {
   }
 });
 
-// 2. GET /api/repos/:owner/:repo/summary - Aggregated stats for the selected repository
+// 2. GET /api/repos/:owner/:repo/summary - Fast core stats for the selected repository
 app.get('/api/repos/:owner/:repo/summary', async (req, res) => {
   const { owner, repo } = req.params;
   const forceRefresh = req.query['refresh'] === '1' || req.query['refresh'] === 'true';
@@ -72,6 +77,18 @@ app.get('/api/repos/:owner/:repo/summary', async (req, res) => {
     return res.json(summary);
   } catch (err: any) {
     return res.status(500).json({ error: 'Failed to fetch repository summary data', details: err.message });
+  }
+});
+
+// 3. GET /api/repos/:owner/:repo/community - Deferred detailed stargazer & fork profiles
+app.get('/api/repos/:owner/:repo/community', async (req, res) => {
+  const { owner, repo } = req.params;
+  const forceRefresh = req.query['refresh'] === '1' || req.query['refresh'] === 'true';
+  try {
+    const community = await getRepoCommunity(owner, repo, forceRefresh);
+    return res.json(community);
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to fetch repository community data', details: err.message });
   }
 });
 
@@ -108,6 +125,7 @@ if (isMainModule(import.meta.url) || process.env['pm_id']) {
     }
 
     console.log(`Node Express server listening on http://localhost:${port}`);
+    warmInitialCache();
   });
 }
 

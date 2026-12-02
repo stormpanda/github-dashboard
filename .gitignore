@@ -47,5 +47,6 @@ __screenshots__/
 .DS_Store
 Thumbs.db
 
-# Environment variables
+# Environment variables & local cache
 .env
+.gitpulse-cache.json

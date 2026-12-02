@@ -36,7 +36,9 @@ import { GithubService, GitHubUser } from './github';
         </div>
 
         <span class="badge">
-          @if (githubService.activeTab() === 'stargazers') {
+          @if (githubService.loadingCommunity()) {
+            Loading profiles...
+          } @else if (githubService.activeTab() === 'stargazers') {
             Advocate Reach
           } @else {
             Repository Copies

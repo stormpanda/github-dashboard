@@ -71,10 +71,18 @@
 
       <!-- Main Dashboard Body -->
       @if (githubService.loadingSummary() && !githubService.isSummaryForSelected()) {
-        <div class="dashboard-loading-state" role="status" aria-live="polite">
-          <div class="spinner large" aria-hidden="true"></div>
-          <h3>Fetching Repository Analytics</h3>
-          <p>Loading views, clones, referrers, releases, and stargazer profiles from the GitHub API for <strong>{{ active.fullName }}</strong>...</p>
+        <div class="dashboard-skeleton" role="status" aria-live="polite" aria-label="Loading repository analytics">
+          <div class="skeleton-kpis">
+            <div class="skeleton-card kpi"></div>
+            <div class="skeleton-card kpi"></div>
+            <div class="skeleton-card kpi"></div>
+            <div class="skeleton-card kpi"></div>
+          </div>
+          <div class="skeleton-split">
+            <div class="skeleton-card chart"></div>
+            <div class="skeleton-card chart"></div>
+          </div>
+          <p class="skeleton-caption">Loading analytics for <strong>{{ active.fullName }}</strong>...</p>
         </div>
       } @else if (githubService.summaryError()) {
         <div class="dashboard-error-state" role="alert">
@@ -142,6 +150,28 @@
           </footer>
         </div>
       }
+    } @else if (!githubService.initialized() || githubService.loading()) {
+      <!-- Instant Initial Skeleton Shell (renders immediately during SSR & before first fetch completes) -->
+      <header class="content-header">
+        <div class="header-leading">
+          <div class="skeleton-title-group">
+            <div class="skeleton-line title"></div>
+            <div class="skeleton-line subtitle"></div>
+          </div>
+        </div>
+      </header>
+      <div class="dashboard-skeleton" role="status" aria-live="polite" aria-label="Loading dashboard">
+        <div class="skeleton-kpis">
+          <div class="skeleton-card kpi"></div>
+          <div class="skeleton-card kpi"></div>
+          <div class="skeleton-card kpi"></div>
+          <div class="skeleton-card kpi"></div>
+        </div>
+        <div class="skeleton-split">
+          <div class="skeleton-card chart"></div>
+          <div class="skeleton-card chart"></div>
+        </div>
+      </div>
     } @else {
       <!-- Dashboard Empty State (No Repository Selected) -->
       <header class="content-header empty-top-bar">

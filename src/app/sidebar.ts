@@ -31,10 +31,11 @@ import { GithubService } from './github';
       <nav class="repo-nav" aria-label="Tracked Repositories">
         <div class="nav-title">Tracked Repositories</div>
 
-        @if (githubService.loading() && githubService.repos().length === 0) {
-          <div class="sidebar-loading" role="status" aria-live="polite">
-            <div class="spinner" aria-hidden="true"></div>
-            <span>Loading repositories...</span>
+        @if (!githubService.initialized() || (githubService.loading() && githubService.repos().length === 0)) {
+          <div class="sidebar-skeleton" role="status" aria-live="polite" aria-label="Loading repositories">
+            <div class="skeleton-repo"></div>
+            <div class="skeleton-repo"></div>
+            <div class="skeleton-repo"></div>
           </div>
         } @else if (githubService.error(); as err) {
           <div class="sidebar-error" role="alert">
